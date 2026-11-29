@@ -106,7 +106,9 @@ lazythunder over native messaging. Thunderbird 128 or newer is required.
    lazythunder
    ```
    On start, lazythunder starts `thunderbird --headless` if it isn't running, and waits for the
-   add-on to connect. It still works if Thunderbird is already open.
+   add-on to connect. It still works if Thunderbird is already open. On quit (or when its
+   terminal closes) it stops the headless Thunderbird, unless another lazythunder or the
+   daemon is still running; a windowed Thunderbird is left alone.
 
 ### Optional extras
 

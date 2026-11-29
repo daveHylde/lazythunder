@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/charmbracelet/bubbles/key"
@@ -209,6 +211,11 @@ type (
 )
 
 func Run(c *tb.Client, ag *agent.Agent) error {
+	defer func() { // last, after the worker stopped: nothing else needs Thunderbird
+		if !tb.OtherUsers() {
+			tb.StopHeadless(context.Background(), func(s string) { fmt.Fprintln(os.Stderr, s) })
+		}
+	}()
 	ti := textinput.New()
 	ti.Prompt = "> "
 	m := Model{c: c, ag: ag, ctx: context.Background(), input: ti, accounts: map[string]tb.Account{},
@@ -236,6 +243,10 @@ func Run(c *tb.Client, ag *agent.Agent) error {
 	}
 	termimg.Detect(200 * time.Millisecond) // before bubbletea reads the terminal
 	prog = tea.NewProgram(m, tea.WithAltScreen())
+	hup := make(chan os.Signal, 1) // terminal closed: quit through the cleanup (bubbletea handles INT and TERM)
+	signal.Notify(hup, syscall.SIGHUP)
+	defer signal.Stop(hup)
+	go func() { <-hup; prog.Kill() }()
 	final, err := prog.Run()
 	if m.images != nil {
 		m.images.mu.Lock()

@@ -879,9 +879,8 @@ func handingOff() bool {
 	return err == nil && time.Since(fi.ModTime()) < 2*time.Minute
 }
 
-// thunderbirdPIDs finds our user's Thunderbird main processes (not content
-// or helper processes), split by whether they were started with --headless.
-func thunderbirdPIDs() (headless, windowed []int) {
+// userProcs calls f with the pid and argv of each of our user's processes.
+func userProcs(f func(pid int, args []string)) {
 	entries, _ := os.ReadDir("/proc")
 	for _, e := range entries {
 		pid, err := strconv.Atoi(e.Name())
@@ -892,20 +891,39 @@ func thunderbirdPIDs() (headless, windowed []int) {
 			continue
 		}
 		b, err := os.ReadFile("/proc/" + e.Name() + "/cmdline")
-		if err != nil {
+		if err != nil || len(b) == 0 {
 			continue
 		}
-		args := strings.Split(strings.TrimRight(string(b), "\x00"), "\x00")
+		f(pid, strings.Split(strings.TrimRight(string(b), "\x00"), "\x00"))
+	}
+}
+
+// thunderbirdPIDs finds our user's Thunderbird main processes (not content
+// or helper processes), split by whether they were started with --headless.
+func thunderbirdPIDs() (headless, windowed []int) {
+	userProcs(func(pid int, args []string) {
 		if filepath.Base(args[0]) != "thunderbird" || slices.Contains(args[1:], "-contentproc") {
-			continue
+			return
 		}
 		if slices.Contains(args[1:], "--headless") {
 			headless = append(headless, pid)
 		} else {
 			windowed = append(windowed, pid)
 		}
-	}
+	})
 	return
+}
+
+// OtherUsers reports whether another lazythunder UI or daemon of our user
+// is running, i.e. still needs Thunderbird.
+func OtherUsers() bool {
+	found := false
+	userProcs(func(pid int, args []string) {
+		if pid != os.Getpid() && filepath.Base(args[0]) == "lazythunder" && (len(args) == 1 || args[1] == "daemon") {
+			found = true
+		}
+	})
+	return found
 }
 
 // HeadlessPIDs lists our user's Thunderbird main processes started with --headless.
