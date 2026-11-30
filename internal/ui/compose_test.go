@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/daveHylde/lazythunder/internal/agent"
 	"github.com/daveHylde/lazythunder/internal/tb"
@@ -242,5 +243,44 @@ func TestComposeLayouts(t *testing.T) {
 		if w := len([]rune(l)); w > 60 {
 			t.Fatalf("line wider than the terminal (%d): %q", w, l)
 		}
+	}
+}
+
+func TestComposeInputWrapsAndTakesNewlines(t *testing.T) {
+	m := loaded(t, nil)
+	m.ag, _ = composer(t, agent.Revision{Body: "ok", Note: "done"})
+	m = press(t, m, "r")
+	long := strings.Repeat("word ", 30) + "END"
+	m = typeText(m, long)
+	m, _ = update(m, tea.KeyMsg{Type: tea.KeyEnter, Alt: true})
+	m = typeText(m, "second line")
+	if want := long + "\nsecond line"; m.compose.Value() != want {
+		t.Fatalf("input %q, want %q", m.compose.Value(), want)
+	}
+	v := screen(m)
+	for _, want := range []string{"> word", "END", "second line"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("screen lacks %q:\n%s", want, v)
+		}
+	}
+	if in := m.compose.View(); strings.Contains(in, "…") {
+		t.Errorf("input is ellipsed:\n%s", in)
+	}
+	m.h = 12 // the input may take 3 rows: it scrolls
+	m.layout()
+	m = typeText(m, strings.Repeat(" more", 40))
+	if top := ansi.Strip(m.compose.View()); strings.HasPrefix(top, "> ") || m.compose.Height() != 3 {
+		t.Fatalf("long input should scroll in 3 rows, got %d:\n%s", m.compose.Height(), top)
+	}
+	for range 300 { // back to two rows of the first line
+		m, _ = update(m, tea.KeyMsg{Type: tea.KeyBackspace})
+	}
+	if top := ansi.Strip(m.compose.View()); !strings.HasPrefix(top, "> word") {
+		t.Fatalf("shortened input should show from its first row:\n%s", top)
+	}
+	want := "you: " + strings.TrimSpace(m.compose.Value())
+	m = press(t, m, "enter") // enter sends
+	if got := m.draftChat[0]; !m.revising || got != want {
+		t.Fatalf("revising %v, sent %q", m.revising, got)
 	}
 }

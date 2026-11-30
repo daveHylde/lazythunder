@@ -142,3 +142,29 @@ test("account ops validate input and keep the experiment's error code", async ()
   const gone = await bg.handle({ id: 2, op: "deleteAccount", params: { id: "account7", removeFiles: true } });
   assert.deepEqual([gone.code, gone.error], ["NOT_FOUND", "no account account7"]);
 });
+
+test("replies and forwards go out from the identity the message was addressed to", async () => {
+  const api = globalThis.messenger;
+  const list = api.accounts.list;
+  api.accounts.list = async () => [
+    { id: "account2", identities: [{ id: "id3", email: "b@x" }] },
+    { id: "account1", identities: [{ id: "id1", email: "me@x" }, { id: "id2", email: "B@x" }] },
+  ];
+  api.compose.beginForward = async (_, __, d) => { calls.push(["beginForward", d]); return { id: 43 }; };
+  try {
+    calls.length = 0;
+    const r = await bg.handle({ id: 11, op: "submit", params: { kind: "forward", replyTo: 1, to: "c@x", body: "fyi" } });
+    assert.equal(r.ok, true, r.error);
+    assert.equal(calls[0][1].identityId, "id2"); // account1's b@x, not account2's
+
+    const get = api.messages.get;
+    api.messages.get = async (id) => ({ ...(await get(id)), recipients: ["list@y"] });
+    calls.length = 0;
+    await bg.handle({ id: 12, op: "submit", params: { kind: "forward", replyTo: 1, to: "c@x", body: "fyi" } });
+    api.messages.get = get;
+    assert.equal(calls[0][1].identityId, "id1"); // not addressed to us: the account's default
+  } finally {
+    api.accounts.list = list;
+    delete api.compose.beginForward;
+  }
+});

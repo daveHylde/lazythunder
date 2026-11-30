@@ -2,16 +2,19 @@ package ui
 
 // Compose mode: the draft on the left (always the current version), and an
 // agent column for this draft on the right: what you asked, short ✦ notes on
-// what changed, and an input line. Every message writes or revises the draft.
+// what changed, and an input box that grows with what you type. Every message
+// writes or revises the draft.
 
 import (
 	"fmt"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/cursor"
-	"github.com/charmbracelet/bubbles/textinput"
+	"github.com/charmbracelet/bubbles/key"
+	"github.com/charmbracelet/bubbles/textarea"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/daveHylde/lazythunder/internal/agent"
 	"github.com/daveHylde/lazythunder/internal/render"
@@ -43,15 +46,65 @@ func (m Model) openDraft(d tb.Draft) Model {
 		m.draftBase = 1
 		m.draftChat = []string{"✦ drafted by the assistant (v1)"}
 	}
-	m.compose = textinput.New()
-	m.compose.Prompt = "> "
-	m.compose.Cursor.SetMode(cursor.CursorStatic) // no blink ticks to start
+	m.compose = newComposeInput()
 	if m.ag.Enabled() {
 		m.compose.Placeholder = map[bool]string{true: `what should it say? e.g. "yes, friday works"`,
 			false: `how should it change? e.g. "shorter", "in English"`}[m.draftBase == 0]
 		m.compose.Focus()
 	}
+	m.fitCompose()
 	return m
+}
+
+// composeEOB marks the unused rows of a textarea, so composeRows can count the used ones.
+const composeEOB = '\uE000'
+
+// newComposeInput is the instruction box: it wraps long text and takes
+// several lines (alt+enter or ctrl+j for a newline; enter sends).
+func newComposeInput() textarea.Model {
+	in := textarea.New()
+	in.ShowLineNumbers, in.CharLimit = false, 0
+	in.SetPromptFunc(2, func(row int) string { return map[bool]string{true: "> ", false: "  "}[row == 0] })
+	in.KeyMap.InsertNewline = key.NewBinding(key.WithKeys("alt+enter", "ctrl+j"))
+	in.FocusedStyle.CursorLine, in.BlurredStyle.CursorLine = lipgloss.NewStyle(), lipgloss.NewStyle()
+	in.Cursor.SetMode(cursor.CursorStatic) // no blink ticks to start
+	return in
+}
+
+// composeLimit sizes the input's width to the agent column and returns the
+// most rows it may take: half the column.
+func (m *Model) composeLimit() int {
+	_, _, _, aw, ah := m.splitLayout()
+	m.compose.SetWidth(max(3, aw-2))
+	return max(1, (ah-3)/2)
+}
+
+// fitCompose sizes the input to its text, up to composeLimit rows.
+func (m *Model) fitCompose() {
+	limit, rows := m.composeLimit(), composeRows(m.compose)
+	m.compose.SetHeight(min(limit, rows))
+	// Text that fits shows from its first row, even if the input had scrolled
+	// while it was longer; the wheel is the only way to move its viewport.
+	for i := 0; rows <= limit && i < 100 && !strings.HasPrefix(ansi.Strip(m.compose.View()), "> "); i++ {
+		m.compose, _ = m.compose.Update(tea.MouseMsg{Button: tea.MouseButtonWheelUp, Action: tea.MouseActionPress})
+	}
+}
+
+// composeRows is how many rows in shows, wrapped, when not limited in height.
+func composeRows(in textarea.Model) int {
+	t := textarea.New() // a copy would share in's viewport
+	t.ShowLineNumbers, t.CharLimit, t.Prompt, t.Placeholder = false, 0, "> ", in.Placeholder
+	t.EndOfBufferCharacter = composeEOB
+	t.SetWidth(in.Width() + 2)
+	t.SetHeight(t.MaxHeight)
+	t.SetValue(in.Value())
+	n := 0
+	for _, l := range strings.Split(t.View(), "\n") {
+		if !strings.ContainsRune(l, composeEOB) {
+			n++
+		}
+	}
+	return max(1, n)
 }
 
 // startCompose opens compose mode; without AI it goes straight to $EDITOR.
@@ -115,7 +168,9 @@ func (m Model) keyDraft(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	var cmd tea.Cmd
+	m.compose.SetHeight(m.composeLimit()) // scroll within the most rows it may take
 	m.compose, cmd = m.compose.Update(k)
+	m.fitCompose()
 	return m, cmd
 }
 
@@ -177,6 +232,7 @@ func (m Model) revise(instruction string) (tea.Model, tea.Cmd) {
 	d := *m.draft
 	history := append([]string(nil), m.draftAsks...)
 	m.compose.SetValue("")
+	m.fitCompose()
 	m.revising, m.err, m.status = true, "", ""
 	m.draftChat = append(m.draftChat, "you: "+instruction)
 	ag, c, ctx, gen := m.ag, m.c, m.ctx, m.draftGen
@@ -221,6 +277,7 @@ func (m Model) applyRevision(msg revisedMsg) (tea.Model, tea.Cmd) {
 	m.draftChat = append(m.draftChat, fmt.Sprintf("✦ %s (v%d)", msg.r.Note, m.version()))
 	if m.compose.Placeholder != "" {
 		m.compose.Placeholder = `how should it change? e.g. "shorter", "in English"`
+		m.fitCompose()
 	}
 	return m, nil
 }
@@ -287,7 +344,7 @@ func (m Model) viewCompose() string {
 }
 
 // composeChatLines is the end of this draft's conversation with the input
-// line on the bottom row.
+// box on the bottom rows.
 func (m Model) composeChatLines(w, rows int) []string {
 	var chat []string
 	for _, c := range m.draftChat {
@@ -300,16 +357,16 @@ func (m Model) composeChatLines(w, rows int) []string {
 	if m.revising {
 		chat = append(chat, dim.Render("✦ writing…"))
 	}
-	chat = chat[max(0, len(chat)-(rows-1)):]
-	for len(chat) < rows-1 {
+	in := []string{dim.Render("AI is off · e opens your editor")}
+	if m.ag.Enabled() {
+		in = strings.Split(m.compose.View(), "\n")
+	}
+	room := max(0, rows-len(in))
+	chat = chat[max(0, len(chat)-room):]
+	for len(chat) < room {
 		chat = append(chat, "")
 	}
-	if !m.ag.Enabled() {
-		return append(chat, dim.Render("AI is off · e opens your editor"))
-	}
-	in := m.compose
-	in.Width = max(1, w-3)
-	return append(chat, in.View())
+	return append(chat, in...)
 }
 
 // composeHint is the status line's key hint in compose mode.

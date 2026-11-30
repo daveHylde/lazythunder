@@ -196,7 +196,8 @@ const OPS = {
   async submit(p) {
     const body = p.body ?? "";
     if (typeof body !== "string") throw invalid("body must be a string");
-    const identityId = p.from ? await resolveIdentity(str(p.from, "from")) : undefined;
+    const identityId = p.from ? await resolveIdentity(str(p.from, "from"))
+      : p.kind === "new" ? undefined : await receivingIdentity(msgId(p.replyTo)).catch(() => undefined); // Thunderbird picks
     const list = (v, name) => (v ? [str(v, name)] : undefined); // Thunderbird parses "a, b <c>" lists
     let tab;
     switch (p.kind) {
@@ -564,6 +565,25 @@ async function resolveIdentity(value) {
   const hits = all.filter((i) => (i.email || "").toLowerCase() === want);
   if (hits.length === 0) throw codeErr("NOT_FOUND", `No sender identity with address ${value}`);
   return hits[0].id;
+}
+
+/**
+ * Identity a reply or forward of message id is sent from: the one in the message's own
+ * account it was addressed to, else that account's default (listed first), else any
+ * identity it was addressed to (messages in Local Folders).
+ */
+async function receivingIdentity(id) {
+  const [msg, accounts] = await Promise.all([api.messages.get(id), api.accounts.list(false)]);
+  const to = new Set([...(msg.recipients || []), ...(msg.ccList || []), ...(msg.bccList || [])].map(address));
+  const addressed = (ids) => ids.find((i) => to.has(address(i.email || "")));
+  const own = accounts.find((a) => a.id === msg.folder?.accountId)?.identities || [];
+  return (addressed(own) || own[0] || addressed(accounts.flatMap((a) => a.identities || [])))?.id;
+}
+
+/** The bare, lower-cased address in "Name <a@x>" or "a@x". */
+function address(s) {
+  const m = /<([^>]*)>/.exec(s);
+  return (m ? m[1] : s).trim().toLowerCase();
 }
 
 function prune(o) {

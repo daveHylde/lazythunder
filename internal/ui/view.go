@@ -52,6 +52,9 @@ func (m *Model) layout() {
 	}
 	m.attVP.Width, m.attVP.Height = m.w-2, m.bottomHeight()-3
 	m.input.Width = m.w - 4
+	if m.draft != nil {
+		m.fitCompose()
+	}
 }
 
 func panel(title string, lines []string, w, h int, focused bool) string {

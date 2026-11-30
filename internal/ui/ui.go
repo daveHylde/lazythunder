@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/charmbracelet/bubbles/key"
+	"github.com/charmbracelet/bubbles/textarea"
 	"github.com/charmbracelet/bubbles/textinput"
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
@@ -129,19 +130,19 @@ type Model struct {
 	confirm    *confirmation
 	draft      *tb.Draft
 	draftCtx   string
-	draftFile  string          // edited file kept after a parse error so the text isn't lost
-	submitting bool            // a save/send is in flight
-	draftGen   int             // bumped per opened draft: a late revision can't land on another one
-	draftUndo  []tb.Draft      // versions before each revision or edit (ctrl+z restores)
-	draftAsks  []string        // the instruction behind each version in draftUndo, sent as history
-	draftChat  []string        // compose column: "you: …" and "✦ …" notes, never the draft itself
-	draftBase  int             // 1 when the draft opened with a body (the assistant's v1)
-	draftTop   int             // compose: first draft line shown (pgup/pgdown)
-	compose    textinput.Model // compose: the instruction input
-	revising   bool            // an agent revision is in flight
-	pending    *tb.Draft       // agent draft waiting for the current draft to finish
-	moveIDs    []int           // messages the move picker will move
-	marked     map[int]bool    // space-selected message ids; actions apply to all of them
+	draftFile  string         // edited file kept after a parse error so the text isn't lost
+	submitting bool           // a save/send is in flight
+	draftGen   int            // bumped per opened draft: a late revision can't land on another one
+	draftUndo  []tb.Draft     // versions before each revision or edit (ctrl+z restores)
+	draftAsks  []string       // the instruction behind each version in draftUndo, sent as history
+	draftChat  []string       // compose column: "you: …" and "✦ …" notes, never the draft itself
+	draftBase  int            // 1 when the draft opened with a body (the assistant's v1)
+	draftTop   int            // compose: first draft line shown (pgup/pgdown)
+	compose    textarea.Model // compose: the instruction input
+	revising   bool           // an agent revision is in flight
+	pending    *tb.Draft      // agent draft waiting for the current draft to finish
+	moveIDs    []int          // messages the move picker will move
+	marked     map[int]bool   // space-selected message ids; actions apply to all of them
 }
 
 // listView is what the message list shows: one or more folders, or a search.
