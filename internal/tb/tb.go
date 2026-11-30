@@ -821,7 +821,7 @@ func (c *Client) Ensure(ctx context.Context, progress func(string)) error {
 	if err == nil {
 		return nil
 	}
-	if exec.Command("pgrep", "-x", "thunderbird").Run() != nil && !handingOff() {
+	if h, w := thunderbirdPIDs(); len(h)+len(w) == 0 && !handingOff() { // not pgrep: it matches zombies
 		progress("starting thunderbird --headless")
 		if err := spawn("thunderbird", "--headless"); err != nil {
 			return fmt.Errorf("start thunderbird: %w", err)
@@ -859,7 +859,8 @@ func spawn(name string, args ...string) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	return cmd.Process.Release()
+	go cmd.Wait() //nolint:errcheck // reap it when it exits, or a long-lived caller (the daemon) keeps a zombie
+	return nil
 }
 
 func stateDir() string {
