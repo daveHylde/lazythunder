@@ -139,6 +139,7 @@ type Model struct {
 	draftBase  int            // 1 when the draft opened with a body (the assistant's v1)
 	draftTop   int            // compose: first draft line shown (pgup/pgdown)
 	compose    textarea.Model // compose: the instruction input
+	helpTop    int            // ? help: first body row shown
 	revising   bool           // an agent revision is in flight
 	pending    *tb.Draft      // agent draft waiting for the current draft to finish
 	moveIDs    []int          // messages the move picker will move
@@ -975,8 +976,7 @@ func (m Model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	switch m.mode {
 	case mHelp:
-		m.mode = mNormal
-		return m, nil
+		return m.keyHelp(s), nil
 	case mConfirm:
 		return m.keyConfirm(s)
 	case mInput:

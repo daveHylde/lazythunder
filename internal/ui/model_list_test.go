@@ -311,8 +311,15 @@ func TestHelpScreen(t *testing.T) {
 	if m.mode != mHelp || !strings.Contains(screen(m), "lazythunder — keys") {
 		t.Fatal("? does not show help")
 	}
-	m = press(t, m, "j") // any key closes it and does nothing else
-	if m.mode != mNormal || m.mcur != 0 {
+	if m.h = 20; !strings.Contains(screen(m), "j k scroll") {
+		t.Fatalf("a help taller than the screen should scroll:\n%s", screen(m))
+	}
+	m = press(t, m, "j")
+	if m.mode != mHelp || m.helpTop != 1 {
+		t.Fatalf("j should scroll: mode %d top %d", m.mode, m.helpTop)
+	}
+	m = press(t, m, "x") // any other key closes it and does nothing else
+	if m.mode != mNormal || m.mcur != 0 || m.helpTop != 0 {
 		t.Fatalf("mode %d cur %d", m.mode, m.mcur)
 	}
 }

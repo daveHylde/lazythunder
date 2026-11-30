@@ -97,8 +97,7 @@ func (m Model) View() string {
 		return ansi.Truncate("lazythunder: terminal too small (need 50×16)", m.w, "")
 	}
 	if m.mode == mHelp {
-		box := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(accent).Padding(1, 2).Render(helpText)
-		return lipgloss.Place(m.w, m.h, lipgloss.Center, lipgloss.Center, box)
+		return m.viewHelp()
 	}
 	if m.draft != nil && (m.mode == mDraft || m.mode == mConfirm) {
 		return strings.Join([]string{autowrapOff + m.viewTabs(), m.viewCompose(), m.viewBottom()}, "\n")
@@ -503,48 +502,3 @@ func (m Model) viewBottom() string {
 	}
 	return left + strings.Repeat(" ", gap) + dim.Render(hint)
 }
-
-const helpText = `lazythunder — keys
-
- tabs          alt+1 all inboxes · alt+2..9 accounts · [ ] previous/next · alt+0 or : the assistant
-
- navigation    tab, 1 2, enter / h             switch between list and message
-               l                               folder picker
-               v                               toggle the sidebar (to do + links, attachments)
-               j k, g G, ctrl+d ctrl+u         move / scroll (space pages the email)
-               n p                             next / previous unread
-               pgup pgdown                     always scroll the email
-               enter                           read message (resting 1s on it marks it read)
-               u                               toggle unread-only
-               /                               search sender + subject (all time) and text (90 days), newest first
-               F5                              refresh
-               T                               open the Thunderbird window (replaces the headless one)
-
- message       m  toggle read      S  toggle star (flag)
-               a  archive          d, Del  delete (to trash)
-               M  move to folder   c  compose new
-               r  reply   R  reply all   f  forward   (open compose mode, below)
-               C  mark everything in the folder(s) read
-               space  select in the list; m S a d M then act on all selected (esc clears)
-               i  view the message's images full screen (kitty/sixel/blocks)
-               o  safe links (type n to open [n], enter open, y copy)
-               t  the message's thread (type n to open message n, enter open)
-               y  copy the message's code (login code, booking ref, voucher…; y+n when several)
-               U  unsubscribe without a browser (one-click, mail, or the agent on the page), then trash
-               A  attachments (enter preview, d download, o open)
-               list: ● unread  ★ starred  ↩ you replied  → you forwarded  ▌ selected
-               tags: ! high priority  reply  act  news  rcpt (receipt)  note (notification)  spam
-
- assistant     : or alt+0  the Assistant screen: ask, search, act (y/n first); found messages on the right
-               z  summarize the selected message/thread in the Assistant
-               enter ask · tab Found list (j k move, enter opens the message; esc there comes back)
-               ctrl+n new conversation · pgup pgdown scroll · esc cancel a running request, else back to mail
-
- compose       r R f c: type the gist + enter writes the draft (reply-guide.md), each message revises it
-               ctrl+z undo · ctrl+e $EDITOR · pgup pgdown scroll · ctrl+s send · ctrl+d save to Drafts · esc close
-               (AI off: e editor · u undo)
-
- accounts      ctrl+a  accounts screen: a add · e edit servers/identity · D remove (local copy only)
-               i add identity · x delete identity · * make identity default · esc close
-
- q quit · any key closes this help`
