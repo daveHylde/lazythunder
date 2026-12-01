@@ -25,7 +25,28 @@ Polite, plain and to the point.`},
 Relaxed; contractions are fine; short sentences.`},
 	{"tone friendly", `Greeting "Hi <first name>!", closing "Cheers," or "Warm wishes,".
 Warm, with a personal touch; light enthusiasm is fine; no emoji.`},
+	{"length short", `Greeting.
+Body: 1–3 sentences in one paragraph.
+No intro or outro.
+Signoff.`},
+	{"length medium", `Greeting.
+Optional intro: one sentence (thanks or context).
+Body: 1–3 short paragraphs, one per point.
+Optional outro: one sentence (next step or offer).
+Signoff.`},
+	{"length long", `Greeting.
+Optional intro: 1–2 sentences.
+Body: several paragraphs, one per point; lists allowed.
+Optional outro: next steps or a call to action.
+Signoff.`},
 }
+
+// lengthRule tells the model how to pick the length template.
+const lengthRule = `Length: every email is built from parts. Greeting, body and signoff are always there; intro and outro are optional, used only when they add something. Pick the length, then follow its template:
+1. Classify the incoming email's body (ignore quoted text and signature) as short, medium or long.
+2. Move it one step towards the length bias of the identity the email is sent from: long with bias short gives medium; short with bias long gives medium; medium with bias short gives short; equal to the bias stays the same.
+3. A new email or a forward uses the bias directly.
+4. An explicit length instruction from the user (in chat or a revision) always wins.`
 
 // Guide is the reply guide: section name → text, the user's or the default.
 type Guide map[string]string
@@ -81,9 +102,19 @@ func LoadGuide() Guide {
 }
 
 // styleGuide is the part of the prompt that says how to write an email sent
-// with writing style s: the general rules, then the tone.
+// with writing style s: the general rules, the tone, then the length.
 func (g Guide) styleGuide(s Style) string {
-	return g["general"] + "\n\n" + g.tone(s.Tone)
+	return g["general"] + "\n\n" + g.tone(s.Tone) + "\n\nLength bias: " + s.Length + "\n" + g.lengths()
+}
+
+// lengths is the length rule and the length templates, labelled for the prompt.
+func (g Guide) lengths() string {
+	var b strings.Builder
+	b.WriteString(lengthRule)
+	for _, l := range Lengths {
+		fmt.Fprintf(&b, "\n\nLength %s:\n%s", l, g["length "+l])
+	}
+	return b.String()
 }
 
 // tone is tone t's section, labelled for the prompt.

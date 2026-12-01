@@ -368,7 +368,7 @@ func TestAskReadsThroughHubAndKeepsHistory(t *testing.T) {
 	}
 	msgs := r[1]["messages"].([]any)
 	sys := msgs[0].(map[string]any)["content"].(string)
-	if !strings.Contains(sys, "account acc1: Me <me@x.no> (identity id1, tone friendly)") || !strings.Contains(sys, "Current view: Inbox") {
+	if !strings.Contains(sys, "account acc1: Me <me@x.no> (identity id1, tone friendly, length medium)") || !strings.Contains(sys, "Current view: Inbox") {
 		t.Errorf("system prompt: %s", sys)
 	}
 	tool := msgs[len(msgs)-1].(map[string]any)

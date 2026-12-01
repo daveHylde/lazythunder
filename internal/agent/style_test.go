@@ -98,7 +98,7 @@ func TestAskTellsEachIdentitysTone(t *testing.T) {
 		t.Fatalf("proposed %+v", proposed)
 	}
 	sys := (*seen)[0][0].Content
-	for _, want := range []string{"Dave Work <work@x.no> (identity id1, tone formal)", "Dave <home@x.no> (identity id2, tone friendly)",
+	for _, want := range []string{"Dave Work <work@x.no> (identity id1, tone formal, ", "Dave <home@x.no> (identity id2, tone friendly, ",
 		formalWords, friendlyWords, "[placeholder]"} {
 		if !strings.Contains(sys, want) {
 			t.Errorf("system prompt lacks %q:\n%s", want, sys)
@@ -145,6 +145,54 @@ func TestReviseDraftDefaultsToFriendly(t *testing.T) {
 		sys := reviseSystem(t, tb.Draft{Kind: tb.NewMail, From: "me@example.com"})
 		if !strings.Contains(sys, friendlyWords) || strings.Contains(sys, formalWords) {
 			t.Errorf("%s: want the friendly tone:\n%s", name, sys)
+		}
+	}
+}
+
+// Words from each built-in length template and the length rule.
+var lengthWords = []string{"1–3 sentences in one paragraph", "1–3 short paragraphs", "lists allowed", "Move it one step towards"}
+
+func TestReviseDraftUsesTheSendingIdentitysLengthBias(t *testing.T) {
+	for file, bias := range map[string]string{
+		`{"me@x.no": {"tone": "formal", "length": "short"}}`: "Length bias: short",
+		`{"me@x.no": {"tone": "formal"}}`:                    "Length bias: medium",
+		`{"me@x.no": {"length": "huge"}}`:                    "Length bias: medium",
+	} {
+		configDir(t, map[string]string{"identities.json": file})
+		sys := reviseSystem(t, tb.Draft{Kind: tb.Reply, From: "me@x.no"})
+		for _, want := range append([]string{bias}, lengthWords...) {
+			if !strings.Contains(sys, want) {
+				t.Errorf("%s: system prompt lacks %q:\n%s", file, want, sys)
+			}
+		}
+	}
+}
+
+func TestLengthTemplatesOverrideDefaults(t *testing.T) {
+	configDir(t, map[string]string{"reply-guide.md": "[length short]\nGreeting, one line, signoff.\n"})
+	sys := reviseSystem(t, tb.Draft{Kind: tb.NewMail})
+	if !strings.Contains(sys, "Greeting, one line, signoff.") || strings.Contains(sys, lengthWords[0]) {
+		t.Errorf("user's short template must replace the default:\n%s", sys)
+	}
+	for _, want := range lengthWords[1:] {
+		if !strings.Contains(sys, want) {
+			t.Errorf("missing template falls back to the default; lacks %q:\n%s", want, sys)
+		}
+	}
+}
+
+func TestAskTellsEachIdentitysLengthBias(t *testing.T) {
+	configDir(t, map[string]string{"identities.json": `{"work@x.no": {"tone": "formal", "length": "short"}}`})
+	srv, seen := fakeLLM(t, `{"content":"ok"}`)
+	a := &Agent{URL: srv.URL, HTTP: srv.Client(), accounts: []tb.Account{{ID: "account1", Identities: []tb.Identity{
+		{ID: "id1", Email: "work@x.no", Name: "Work"}, {ID: "id2", Email: "home@x.no", Name: "Home"}}}}}
+	if _, err := a.Ask(context.Background(), "hi", "inbox", Hooks{Status: func(string) {}}); err != nil {
+		t.Fatal(err)
+	}
+	sys := (*seen)[0][0].Content
+	for _, want := range append([]string{"(identity id1, tone formal, length short)", "(identity id2, tone friendly, length medium)"}, lengthWords...) {
+		if !strings.Contains(sys, want) {
+			t.Errorf("system prompt lacks %q:\n%s", want, sys)
 		}
 	}
 }

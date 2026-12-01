@@ -115,7 +115,7 @@ func (a *Agent) post(ctx context.Context, req map[string]any) (Msg, error) {
 func (a *Agent) Reset() { a.History = nil }
 
 const systemPrompt = `You are the mail assistant inside lazythunder, a terminal client for the user's Thunderbird.
-Today is %s. The user's accounts and identities, each with its tone:
+Today is %s. The user's accounts and identities, each with its tone and length bias:
 %s
 Current view: %s
 
@@ -123,7 +123,7 @@ Use tools to look things up; never invent message contents or ids. Message ids a
 Mutating tools (mark, move, archive, delete) ask the user for confirmation; if declined, accept it.
 To write an email or reply, call propose_draft: the user reviews and edits it before anything is saved or sent.
 Before writing a reply, read the message (and its thread if it is part of one) so the reply fits.
-Follow the reply guide below exactly when writing any email, in the tone of the identity it is sent from (propose_draft's "from"). A reply or forward is sent from the identity Thunderbird picks: the one the message was addressed to, else the account's first identity.
+Follow the reply guide below exactly when writing any email, in the tone and length bias of the identity it is sent from (propose_draft's "from"). A reply or forward is sent from the identity Thunderbird picks: the one the message was addressed to, else the account's first identity.
 Answer briefly and plainly; plain text, no markdown tables.
 
 Reply guide:
@@ -147,13 +147,14 @@ func (a *Agent) Ask(ctx context.Context, user, viewCtx string, h Hooks) (string,
 	for _, ac := range a.accounts {
 		for _, id := range ac.Identities {
 			s := StyleFor(id.Email)
-			fmt.Fprintf(&ids, "- account %s: %s <%s> (identity %s, tone %s)\n", ac.ID, id.Name, id.Email, id.ID, s.Tone)
+			fmt.Fprintf(&ids, "- account %s: %s <%s> (identity %s, tone %s, length %s)\n", ac.ID, id.Name, id.Email, id.ID, s.Tone, s.Length)
 			if !used[s.Tone] {
 				used[s.Tone] = true
 				guide.WriteString("\n\n" + g.tone(s.Tone))
 			}
 		}
 	}
+	guide.WriteString("\n\n" + g.lengths())
 	sys := Msg{Role: "system", Content: fmt.Sprintf(systemPrompt, time.Now().Format("Monday 2006-01-02 15:04"), ids.String(), viewCtx, guide.String())}
 	if len(a.History) == 0 {
 		a.History = []Msg{sys}
