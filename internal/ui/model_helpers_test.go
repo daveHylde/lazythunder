@@ -194,6 +194,9 @@ func keyMsg(s string) tea.KeyMsg {
 	if t, ok := named[s]; ok {
 		return tea.KeyMsg{Type: t}
 	}
+	if s == "alt+up" || s == "alt+down" {
+		return tea.KeyMsg{Type: map[string]tea.KeyType{"alt+up": tea.KeyUp, "alt+down": tea.KeyDown}[s], Alt: true}
+	}
 	if r, ok := strings.CutPrefix(s, "alt+"); ok {
 		return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(r), Alt: true}
 	}

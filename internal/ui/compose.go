@@ -29,6 +29,12 @@ type (
 		r   agent.Revision
 		err error
 	}
+	// originalMsg is the message the draft opened at gen answers, read from the hub.
+	originalMsg struct {
+		gen int
+		x   tb.FullMessage
+		err error
+	}
 	saveDraftMsg struct{ gen int } // "Save to Drafts?" answered y
 	discardMsg   struct{ gen int } // … answered n
 )
@@ -38,11 +44,28 @@ const editedByHand = "(I edited the draft by hand)"
 
 // openDraft opens compose mode for d. A draft that already has a body (the
 // assistant's) is v1; an empty one waits for the gist in the input. note is
-// the agent's style note for it, if any.
-func (m Model) openDraft(d tb.Draft, note string) Model {
+// the agent's style note for it, if any. A reply or forward shows the
+// message it answers above the draft; the command reads it when it isn't the
+// open one.
+func (m Model) openDraft(d tb.Draft, note string) (Model, tea.Cmd) {
 	m.draft, m.draftCtx, m.draftFile, m.mode = &d, m.contextFor(d), "", mDraft
 	m.draftGen++
 	m.draftUndo, m.draftAsks, m.draftChat, m.revising, m.draftTop, m.draftBase = nil, nil, nil, false, 0, 0
+	m.draftOrig, m.draftOrigTop = nil, 0
+	var load tea.Cmd
+	if d.Kind != tb.NewMail {
+		if m.full != nil && m.full.ID == d.ReplyTo {
+			x := *m.full
+			m.draftOrig = &x
+		} else {
+			c, ctx, gen := m.c, m.ctx, m.draftGen
+			load = func() tea.Msg {
+				x, err := c.Read(ctx, d.ReplyTo)
+				return originalMsg{gen, x, err}
+			}
+		}
+	}
+	m.renderOriginal()
 	m.draftNote = note
 	if strings.TrimSpace(d.Body) != "" {
 		m.draftBase = 1
@@ -55,7 +78,43 @@ func (m Model) openDraft(d tb.Draft, note string) Model {
 		m.compose.Focus()
 	}
 	m.fitCompose()
+	return m, load
+}
+
+// setOriginal shows a read original above the draft it was read for; without
+// it the draft keeps the full height.
+func (m Model) setOriginal(msg originalMsg) Model {
+	if msg.gen != m.draftGen || m.draft == nil || msg.err != nil {
+		return m
+	}
+	m.draftOrig, m.draftOrigTop = &msg.x, 0
+	m.renderOriginal()
 	return m
+}
+
+// renderOriginal caches the original's lines at the draft column's width.
+func (m *Model) renderOriginal() {
+	m.draftOrigLines = nil
+	x := m.draftOrig
+	if x == nil {
+		return
+	}
+	_, dw, _, _, _ := m.splitLayout()
+	w := max(1, dw-2)
+	var b strings.Builder
+	hdr := func(k, v string) {
+		if v != "" {
+			b.WriteString(ansi.Wrap(dim.Render(k+": ")+render.Sanitize(v), w, "") + "\n")
+		}
+	}
+	hdr("From", x.Author)
+	if !x.Date.IsZero() {
+		hdr("Date", x.Date.Local().Format("Mon 2006-01-02 15:04"))
+	}
+	hdr("Subject", x.Subject)
+	b.WriteString(dim.Render(strings.Repeat("─", w)) + "\n")
+	b.WriteString(render.Body(x.Parts.Text, x.Parts.HTML, render.Opts{Width: min(w, maxTextWidth), Styled: true, PreferHTML: true}))
+	m.draftOrigLines = strings.Split(strings.TrimRight(b.String(), "\n"), "\n")
 }
 
 // composeEOB marks the unused rows of a textarea, so composeRows can count the used ones.
@@ -111,11 +170,11 @@ func composeRows(in textarea.Model) int {
 
 // startCompose opens compose mode; without AI it goes straight to $EDITOR.
 func (m Model) startCompose(d tb.Draft) (tea.Model, tea.Cmd) {
-	m = m.openDraft(d, "")
+	m, load := m.openDraft(d, "")
 	if !m.ag.Enabled() {
-		return m, m.edit()
+		return m, tea.Batch(load, m.edit())
 	}
-	return m, nil
+	return m, load
 }
 
 // version is the draft's version number; 0 while nothing is written.
@@ -159,6 +218,12 @@ func (m Model) keyDraft(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "pgdown":
 		m.draftTop = min(m.draftTop+10, m.draftMaxTop())
+		return m, nil
+	case "alt+up":
+		m.draftOrigTop = max(0, m.draftOrigTop-10)
+		return m, nil
+	case "alt+down":
+		m.draftOrigTop = min(m.draftOrigTop+10, m.origMaxTop())
 		return m, nil
 	case "enter":
 		if v := strings.TrimSpace(m.compose.Value()); ai && v != "" {
@@ -206,11 +271,11 @@ func (m Model) submitDraft(send bool) (tea.Model, tea.Cmd) {
 // closePrompt asks whether to keep the draft; an empty one just closes.
 func (m Model) closePrompt() (tea.Model, tea.Cmd) {
 	if strings.TrimSpace(m.draft.Body) == "" && m.draftFile == "" {
-		m = m.closeDraft()
+		m, cmd := m.closeDraft()
 		if m.draft == nil {
 			m.status = "draft discarded"
 		}
-		return m, nil
+		return m, cmd
 	}
 	gen := m.draftGen
 	m.confirm = &confirmation{text: "Save to Drafts? y save · n discard · esc keep writing",
@@ -321,19 +386,39 @@ func (m Model) splitLayout() (side bool, dw, dh, aw, ah int) {
 	return false, m.w, h - ah, m.w, ah
 }
 
+// draftColumn splits the draft column's height: the original on top (oh
+// rows, 0 without one) and the draft below (dh rows).
+func (m Model) draftColumn() (dw, oh, dh int) {
+	_, dw, h, _, _ := m.splitLayout()
+	if m.draftOrig == nil {
+		return dw, 0, h
+	}
+	return dw, h / 2, h - h/2
+}
+
 func (m Model) draftMaxTop() int {
-	_, dw, dh, _, _ := m.splitLayout()
+	dw, _, dh := m.draftColumn()
 	return max(0, len(m.draftLines(dw-2))-(dh-3))
 }
 
+func (m Model) origMaxTop() int {
+	_, oh, _ := m.draftColumn()
+	return max(0, len(m.draftOrigLines)-(oh-3))
+}
+
 func (m Model) viewCompose() string {
-	side, dw, dh, aw, ah := m.splitLayout()
+	side, _, _, aw, ah := m.splitLayout()
+	dw, oh, dh := m.draftColumn()
 	title := "[2] " + kindName(m.draft.Kind)
 	if v := m.version(); v > 0 {
 		title += fmt.Sprintf(" · v%d", v)
 	}
 	lines := m.draftLines(dw - 2)
 	draft := panel(title, lines[min(m.draftTop, max(0, len(lines)-(dh-3))):], dw, dh, true)
+	if oh > 0 {
+		orig := m.draftOrigLines[min(m.draftOrigTop, m.origMaxTop()):]
+		draft = panel("Original", orig, dw, oh, false) + "\n" + draft
+	}
 	atitle := "✦ " + m.model()
 	if m.revising {
 		atitle += " · writing…"
