@@ -5,6 +5,9 @@ import (
 	"strings"
 	"testing"
 
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/daveHylde/lazythunder/internal/agent"
 	"github.com/daveHylde/lazythunder/internal/tb"
 )
 
@@ -113,5 +116,37 @@ func TestStaleAccountResultsKeepTheNewForm(t *testing.T) {
 	mm, _, _ = m.acctUpdate(acctDoneMsg{form: cur, text: "saved"})
 	if mm.(Model).accts.form != nil {
 		t.Fatal("own result did not close the form")
+	}
+}
+
+func TestIdentityFormStyleChoices(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	d := tb.AccountDetails{ID: "account1"}
+	f := identityForm(d, tb.IdentityFull{Email: "a@x.org"})
+	if v := f.values(); v["tone"] != "friendly" || v["length"] != "medium" {
+		t.Fatalf("unconfigured identity shows %q", v)
+	}
+	if err := agent.SaveStyle("a@x.org", agent.Style{Tone: "formal", Length: "long"}); err != nil {
+		t.Fatal(err)
+	}
+	f = identityForm(d, tb.IdentityFull{Email: "a@x.org"})
+	if v := f.values(); v["tone"] != "formal" || v["length"] != "long" {
+		t.Fatalf("saved style shows %q", v)
+	}
+	m := Model{accts: &acctScreen{form: f}}
+	f.focus(6)
+	for range 2 { // long -> short -> medium
+		m.keyAcctForm(tea.KeyMsg{Type: tea.KeyRight})
+	}
+	if got := f.values()["length"]; got != "medium" {
+		t.Fatalf("after 2 rights: %q", got)
+	}
+	m.keyAcctForm(tea.KeyMsg{Type: tea.KeyLeft})
+	m.keyAcctForm(tea.KeyMsg{Type: tea.KeySpace}) // short -> medium
+	if got := f.values()["length"]; got != "medium" {
+		t.Fatalf("after left, space: %q", got)
+	}
+	if _, err := parseIdentity(f.values(), tb.IdentityFull{}); err != nil {
+		t.Fatal(err)
 	}
 }
