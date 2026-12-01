@@ -79,6 +79,7 @@ var helpSections = []helpSection{
 		{"ctrl+z", "undo (AI off: u)"},
 		{"ctrl+e", "edit in $EDITOR (AI off: e)"},
 		{"pgup pgdown", "scroll the draft"},
+		{"alt+up alt+down", "scroll the original (reply, forward)"},
 		{"ctrl+s", "send"},
 		{"ctrl+d", "save to Drafts"},
 		{"esc", "close"},

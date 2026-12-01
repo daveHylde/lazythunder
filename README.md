@@ -67,10 +67,10 @@ gives you a fast, keyboard-only way to get through it all.
   you back. It asks y/n before changing anything and never sends on its own. `z` on a message
   asks it for a summary of the whole thread. The conversation stays until `ctrl+n`.
 - **Write mail by talking to it.** `r`, `R`, `f` or `c` opens compose mode: the draft on the
-  left, an assistant for that draft on the right. Type "yes, Friday works" and get a full reply in
-  the email's language, written to your own reply guide. Then "shorter", "more formal" or "in
-  English" revises it in place; `ctrl+z` undoes, `ctrl+e` edits it in `$EDITOR`, `ctrl+s` sends
-  after a y/n. Without AI, compose mode is your `$EDITOR`.
+  left (a reply or forward shows the original above it), an assistant for that draft on the right.
+  Type "yes, Friday works" and get a full reply in the email's language, written to your own reply
+  guide. Then "shorter", "more formal" or "in English" revises it in place; `ctrl+z` undoes,
+  `ctrl+e` edits it in `$EDITOR`, `ctrl+s` sends after a y/n. Without AI, compose mode is your `$EDITOR`.
 - **Safe by default.**
   - Risky attachments (`invoice.pdf.exe`, macro Office files, scripts, archives) are flagged ⚠
     and never previewed. A file whose content is an executable while its name says otherwise is
@@ -168,7 +168,7 @@ Press `?` in the app for the full list.
 | **Attachments** | `A` list · `enter` preview · `d` save to ~/Downloads · `o` open · `i` images full screen |
 | **Clean up** | `U` unsubscribe and trash |
 | **Assistant** | `:` or `alt+0` open · `enter` ask · `tab` Found list (`j` `k`, `enter` opens the message, `esc` there comes back) · `ctrl+n` new conversation · `pgup` `pgdown` scroll · `esc` cancel a running request, else back to your mail · `z` on a message: summarize it and its thread in the Assistant |
-| **Compose** | type what to say + `enter` writes the draft, then each message revises it · `alt+enter`/`ctrl+j` new line · `ctrl+z` undo · `ctrl+e` edit in `$EDITOR` · `pgup` `pgdown` scroll the draft · `ctrl+s` send (y/n) · `ctrl+d` save to Drafts · `esc` close (save / discard / keep writing) · AI off: `e` editor, `u` undo |
+| **Compose** | type what to say + `enter` writes the draft, then each message revises it · `alt+enter`/`ctrl+j` new line · `ctrl+z` undo · `ctrl+e` edit in `$EDITOR` · `pgup` `pgdown` scroll the draft · `alt+up` `alt+down` scroll the original (reply, forward) · `ctrl+s` send (y/n) · `ctrl+d` save to Drafts · `esc` close (save / discard / keep writing) · AI off: `e` editor, `u` undo |
 | **Accounts** | `ctrl+a` accounts screen · `a` add · `e` edit servers or identity (identities also set tone and length bias, `←`/`→` to change) · `D` remove (local copy only, server untouched) · `i` add identity · `x` delete identity · `*` default identity |
 
 Resting on a message for a second marks it read and moves its summary to the front of the queue.

@@ -54,6 +54,7 @@ func (m *Model) layout() {
 	m.input.Width = m.w - 4
 	if m.draft != nil {
 		m.fitCompose()
+		m.renderOriginal()
 	}
 }
 

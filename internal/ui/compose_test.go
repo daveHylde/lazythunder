@@ -2,6 +2,7 @@ package ui
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -245,10 +246,10 @@ func TestComposeSendAsksFirst(t *testing.T) {
 
 func TestLateRevisionIgnoredForAnotherDraft(t *testing.T) {
 	m := loaded(t, nil)
-	m = m.openDraft(tb.Draft{Kind: tb.NewMail, Body: "first"}, "")
+	m, _ = m.openDraft(tb.Draft{Kind: tb.NewMail, Body: "first"}, "")
 	gen := m.draftGen
-	m = m.closeDraft()
-	m = m.openDraft(tb.Draft{Kind: tb.NewMail, Body: "second"}, "")
+	m, _ = m.closeDraft()
+	m, _ = m.openDraft(tb.Draft{Kind: tb.NewMail, Body: "second"}, "")
 	m, _ = update(m, revisedMsg{gen: gen, r: agent.Revision{Body: "rewritten first"}})
 	if m.draft.Body != "second" || m.version() != 1 {
 		t.Fatalf("a revision of the closed draft replaced the open one: %q", m.draft.Body)
@@ -352,5 +353,121 @@ func TestComposeInputWrapsAndTakesNewlines(t *testing.T) {
 	m = press(t, m, "enter") // enter sends
 	if got := m.draftChat[0]; !m.revising || got != want {
 		t.Fatalf("revising %v, sent %q", m.revising, got)
+	}
+}
+
+// rowOf is the first screen row containing s, -1 when it is not on screen.
+func rowOf(m Model, s string) int {
+	for i, l := range strings.Split(screen(m), "\n") {
+		if strings.Contains(l, s) {
+			return i
+		}
+	}
+	return -1
+}
+
+func TestComposeReplyShowsOriginalAbove(t *testing.T) {
+	m := loaded(t, nil)
+	m.ag, _ = composer(t)
+	full := tb.FullMessage{Message: testInbox()[0]}
+	var body []string
+	for i := 1; i <= 60; i++ {
+		body = append(body, fmt.Sprintf("orig-%02d|", i))
+	}
+	full.Parts.Text = strings.Join(body, "\n")
+	m.full = &full
+	m, cmd := pressCmd(t, m, "r")
+	if cmd != nil {
+		t.Fatal("the open message is the original: nothing to load")
+	}
+	v := screen(m)
+	for _, want := range []string{"From: Alice <alice@x.no>", "Date: ", "Subject: Hello", "orig-01|"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("original pane lacks %q:\n%s", want, v)
+		}
+	}
+	orig, draft := rowOf(m, "Original"), rowOf(m, "[2] Reply")
+	if orig != 2 || draft != orig+19 { // 40 rows: 38 for the column, split 19/19
+		t.Fatalf("original title row %d, draft title row %d: want 2 and 21:\n%s", orig, draft, v)
+	}
+	if rowOf(m, "✦ assistant") != orig {
+		t.Fatalf("the agent column keeps the full height beside both:\n%s", v)
+	}
+
+	m = press(t, m, "alt+down")
+	if v := screen(m); strings.Contains(v, "orig-01|") || !strings.Contains(v, "orig-20|") || !strings.Contains(v, "nothing written yet") {
+		t.Fatalf("alt+down scrolls the original, not the draft:\n%s", v)
+	}
+	m = press(t, m, "alt+up")
+	if rowOf(m, "orig-01|") < 0 {
+		t.Fatalf("alt+up scrolls the original back:\n%s", screen(m))
+	}
+	if m.compose.Value() != "" {
+		t.Fatalf("scroll keys typed into the input: %q", m.compose.Value())
+	}
+
+	m, _ = update(m, tea.WindowSizeMsg{Width: 60, Height: 30})
+	lines := strings.Split(screen(m), "\n")
+	if len(lines) != 30 || !(rowOf(m, "Original") < rowOf(m, "[2] Reply") && rowOf(m, "[2] Reply") < rowOf(m, "✦ assistant")) {
+		t.Fatalf("narrow: original, draft, then agent, %d rows:\n%s", len(lines), screen(m))
+	}
+	for _, l := range lines {
+		if w := ansi.StringWidth(l); w > 60 {
+			t.Fatalf("line wider than the terminal (%d): %q", w, l)
+		}
+	}
+	if rowOf(m, "orig-0") < 0 {
+		t.Fatalf("original re-rendered for the new size:\n%s", screen(m))
+	}
+}
+
+func TestComposeNewMailUsesFullHeight(t *testing.T) {
+	m := loaded(t, nil)
+	m.ag, _ = composer(t)
+	m, cmd := pressCmd(t, m, "c")
+	if cmd != nil || rowOf(m, "Original") >= 0 || rowOf(m, "[2] New message") != 2 {
+		t.Fatalf("new mail: editor from the top, no original:\n%s", screen(m))
+	}
+}
+
+func TestComposeReplyLoadsOriginal(t *testing.T) {
+	client, h := newTestHub(t)
+	h.set("read", map[string]any{"id": 1, "subject": "Hello", "author": "Alice <alice@x.no>",
+		"parts": map[string]any{"text": "Can we meet?"}})
+	m := loaded(t, client)
+	m.full = nil
+	m.ag, _ = composer(t)
+	m, cmd := pressCmd(t, m, "r")
+	if rowOf(m, "[2] Reply") != 2 {
+		t.Fatalf("until it loads the editor has the full height:\n%s", screen(m))
+	}
+	m, _ = update(m, run(t, cmd))
+	if rowOf(m, "Original") != 2 || !strings.Contains(screen(m), "Can we meet?") {
+		t.Fatalf("loaded original on top:\n%s", screen(m))
+	}
+}
+
+func TestComposeOriginalMissingKeepsFullHeight(t *testing.T) {
+	m := loaded(t, nil) // no hub: the original can't be read
+	m.ag, _ = composer(t, agent.Revision{Body: "Sure.", Note: "done"})
+	m, cmd := pressCmd(t, m, "r")
+	m, _ = update(m, run(t, cmd))
+	if rowOf(m, "Original") >= 0 || rowOf(m, "[2] Reply") != 2 {
+		t.Fatalf("without the original the editor has the full height:\n%s", screen(m))
+	}
+	m = instruct(t, m, "say yes")
+	if m.draft.Body != "Sure." || !strings.Contains(screen(m), "Sure.") {
+		t.Fatalf("composing still works: %q", m.draft.Body)
+	}
+}
+
+func TestLateOriginalIgnoredForAnotherDraft(t *testing.T) {
+	m := loaded(t, nil)
+	m.ag, _ = composer(t)
+	m, _ = update(m, draftMsg{d: tb.Draft{Kind: tb.Reply, ReplyTo: 1, Body: "a"}})
+	gen := m.draftGen
+	m, _ = update(m, originalMsg{gen: gen + 1, x: tb.FullMessage{Message: testInbox()[0]}})
+	if rowOf(m, "Original") >= 0 {
+		t.Fatalf("an original loaded for another draft showed:\n%s", screen(m))
 	}
 }

@@ -127,25 +127,28 @@ type Model struct {
 	asst       assistant // the Assistant screen: its conversation and what it found
 	backToAsst bool      // the open message came from the Assistant's Found list: esc returns there
 
-	input      textinput.Model // search
-	confirm    *confirmation
-	draft      *tb.Draft
-	draftCtx   string
-	draftFile  string         // edited file kept after a parse error so the text isn't lost
-	submitting bool           // a save/send is in flight
-	draftGen   int            // bumped per opened draft: a late revision can't land on another one
-	draftUndo  []tb.Draft     // versions before each revision or edit (ctrl+z restores)
-	draftAsks  []string       // the instruction behind each version in draftUndo, sent as history
-	draftChat  []string       // compose column: "you: …" and "✦ …" notes, never the draft itself
-	draftNote  string         // the agent's latest style note, boxed above the input
-	draftBase  int            // 1 when the draft opened with a body (the assistant's v1)
-	draftTop   int            // compose: first draft line shown (pgup/pgdown)
-	compose    textarea.Model // compose: the instruction input
-	helpTop    int            // ? help: first body row shown
-	revising   bool           // an agent revision is in flight
-	pending    *draftMsg      // agent draft waiting for the current draft to finish
-	moveIDs    []int          // messages the move picker will move
-	marked     map[int]bool   // space-selected message ids; actions apply to all of them
+	input          textinput.Model // search
+	confirm        *confirmation
+	draft          *tb.Draft
+	draftCtx       string
+	draftFile      string          // edited file kept after a parse error so the text isn't lost
+	submitting     bool            // a save/send is in flight
+	draftGen       int             // bumped per opened draft: a late revision can't land on another one
+	draftUndo      []tb.Draft      // versions before each revision or edit (ctrl+z restores)
+	draftAsks      []string        // the instruction behind each version in draftUndo, sent as history
+	draftChat      []string        // compose column: "you: …" and "✦ …" notes, never the draft itself
+	draftNote      string          // the agent's latest style note, boxed above the input
+	draftBase      int             // 1 when the draft opened with a body (the assistant's v1)
+	draftTop       int             // compose: first draft line shown (pgup/pgdown)
+	draftOrig      *tb.FullMessage // compose: the message a reply or forward answers, shown above the draft; nil: none
+	draftOrigLines []string        // draftOrig rendered for the draft column, cached
+	draftOrigTop   int             // compose: first original line shown (alt+up/alt+down)
+	compose        textarea.Model  // compose: the instruction input
+	helpTop        int             // ? help: first body row shown
+	revising       bool            // an agent revision is in flight
+	pending        *draftMsg       // agent draft waiting for the current draft to finish
+	moveIDs        []int           // messages the move picker will move
+	marked         map[int]bool    // space-selected message ids; actions apply to all of them
 }
 
 // listView is what the message list shows: one or more folders, or a search.
@@ -769,7 +772,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.status = m.model() + " has a draft ready; it opens when you finish this one"
 			return m, nil
 		}
-		return m.openDraft(msg.d, msg.note), nil
+		return m.openDraft(msg.d, msg.note)
 	case editedMsg:
 		free := m.images.freeKitty() // the editor took the terminal: its images may be gone, send them again
 		mm, cmd := m.afterEdit(msg)
@@ -779,6 +782,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case revisedMsg:
 		return m.applyRevision(msg)
+	case originalMsg:
+		return m.setOriginal(msg), nil
 	case saveDraftMsg:
 		if msg.gen != m.draftGen || m.draft == nil {
 			return m, nil
@@ -788,11 +793,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.gen != m.draftGen || m.draft == nil {
 			return m, nil
 		}
-		m = m.closeDraft()
+		m, cmd := m.closeDraft()
 		if m.draft == nil {
 			m.status = "draft discarded"
 		}
-		return m, nil
+		return m, cmd
 	case submittedMsg:
 		m.submitting = false
 		if msg.err != nil {
@@ -800,9 +805,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.err = ""
-		m = m.closeDraft()
+		m, cmd := m.closeDraft()
 		m.status = map[bool]string{true: "sent", false: "saved to Drafts"}[msg.sent]
-		return m, nil
+		return m, cmd
 	case tea.KeyMsg:
 		return m.key(msg)
 	}
@@ -1424,7 +1429,7 @@ func (m Model) modeAfterConfirm() mode {
 }
 
 // closeDraft ends the current draft and shows a queued agent draft, if any.
-func (m Model) closeDraft() Model {
+func (m Model) closeDraft() (Model, tea.Cmd) {
 	if m.draftFile != "" {
 		os.Remove(m.draftFile)
 	}
@@ -1434,7 +1439,7 @@ func (m Model) closeDraft() Model {
 		m.pending = nil
 		return m.openDraft(p.d, p.note)
 	}
-	return m
+	return m, nil
 }
 
 // edit opens the draft in $VISUAL/$EDITOR, reusing a file that failed to parse.
