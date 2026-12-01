@@ -3,6 +3,9 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -32,16 +35,28 @@ func configPath(name string) (string, error) {
 	return filepath.Join(dir, "lazythunder", name), err
 }
 
-// loadStyles reads identities.json: identity email → style, as written.
-// A missing or unreadable file is empty.
-func loadStyles() map[string]json.RawMessage {
+// readStyles reads identities.json at path: identity email → style, as
+// written. A missing file is empty.
+func readStyles(path string) (map[string]json.RawMessage, error) {
 	m := map[string]json.RawMessage{}
+	b, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return m, nil
+	}
+	if err == nil {
+		err = json.Unmarshal(b, &m)
+	}
+	return m, err
+}
+
+// loadStyles reads identities.json; a missing or unreadable file is empty.
+func loadStyles() map[string]json.RawMessage {
 	if path, err := configPath("identities.json"); err == nil {
-		if b, err := os.ReadFile(path); err == nil {
-			json.Unmarshal(b, &m)
+		if m, err := readStyles(path); err == nil {
+			return m
 		}
 	}
-	return m
+	return map[string]json.RawMessage{}
 }
 
 // StyleFor returns the effective writing style of the identity with this
@@ -66,15 +81,20 @@ func StyleFor(email string) Style {
 }
 
 // SaveStyle stores the writing style of the identity with this email in
-// identities.json, replacing its entry in any case and keeping the others.
-func SaveStyle(email string, s Style) error {
+// identities.json, replacing its entry and that of was (the email it had
+// before, "" for none) in any case, and keeping the others. It never
+// overwrites a file it cannot read.
+func SaveStyle(was, email string, s Style) error {
 	path, err := configPath("identities.json")
 	if err != nil {
 		return err
 	}
-	m := loadStyles()
+	m, err := readStyles(path)
+	if err != nil {
+		return fmt.Errorf("identities.json: %w", err)
+	}
 	for k := range m {
-		if strings.EqualFold(k, email) {
+		if strings.EqualFold(k, email) || was != "" && strings.EqualFold(k, was) {
 			delete(m, k)
 		}
 	}
@@ -86,27 +106,63 @@ func SaveStyle(email string, s Style) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(b, '\n'), 0o644)
+	// Written to a temp file renamed over the old one, so a crash never leaves it half written.
+	f, err := os.CreateTemp(filepath.Dir(path), "identities-*.json")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(append(b, '\n'))
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chmod(f.Name(), 0o644)
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), path)
+	}
+	return err
 }
 
 // signoff tells the model how an email sent from identity id ends: the tone's
 // closing phrase, then id's plain-text signature copied exactly. An HTML or
-// empty signature is never pasted: the first name from id's name stands in.
+// empty signature is never pasted: the first name from id's name stands in,
+// and with no name either the closing phrase ends it.
 func signoff(id tb.Identity) string {
 	if sig := strings.Trim(id.Signature, "\r\n"); strings.TrimSpace(sig) != "" && !id.SignatureIsHTML {
 		return "Signoff: the tone's closing phrase, then on the next lines this signature, copied exactly (every line, character for character, nothing added):\n<<<\n" + sig + "\n>>>"
 	}
 	first, _, _ := strings.Cut(strings.TrimSpace(id.Name), " ")
+	if first == "" {
+		return "Signoff: the tone's closing phrase, with no name or signature after it"
+	}
 	return "Signoff: the tone's closing phrase, then on the next line my first name: " + first
 }
 
-// identity is the identity with this email (any case), the zero Identity
-// when there is none. The accounts are loaded once.
-func (a *Agent) identity(ctx context.Context, email string) tb.Identity {
-	if a.accounts == nil && a.TB != nil {
-		a.accounts, _ = a.TB.Accounts(ctx) // unreachable: retried next time; the sign-off falls back
+// loadAccounts returns the user's accounts, loaded once: an error is retried
+// next time.
+func (a *Agent) loadAccounts(ctx context.Context) ([]tb.Account, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.accounts == nil {
+		if a.TB == nil {
+			return nil, errors.New("no Thunderbird connection")
+		}
+		accts, err := a.TB.Accounts(ctx)
+		if err != nil {
+			return nil, err
+		}
+		a.accounts = accts
 	}
-	for _, ac := range a.accounts {
+	return a.accounts, nil
+}
+
+// identity is the identity with this email (any case), the zero Identity
+// when there is none or the accounts cannot be loaded (the sign-off falls back).
+func (a *Agent) identity(ctx context.Context, email string) tb.Identity {
+	accts, _ := a.loadAccounts(ctx)
+	for _, ac := range accts {
 		for _, id := range ac.Identities {
 			if strings.EqualFold(id.Email, email) {
 				return id

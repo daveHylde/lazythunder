@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
@@ -56,6 +57,32 @@ func instruct(t *testing.T, m Model, s string) Model {
 	}
 	m, _ = update(m, run(t, cmd))
 	return m
+}
+
+func TestReplyFromTheIdentityItWasAddressedTo(t *testing.T) {
+	accts := testAccounts()
+	accts[0].Identities = append(accts[0].Identities, tb.Identity{Email: "alias@work.no"}, tb.Identity{Email: "post@work.no"})
+	inbox := testInbox()
+	inbox[0].Recipients = []string{"Bob <bob@x.no>", "Me <ALIAS@Work.no>"}
+	inbox[2].CcList = []string{"post@work.no"}
+	m := testModel(t, nil)
+	m, _ = update(m, foldersMsg{folders: testFolders(3, 2), accounts: accts})
+	m, _ = update(m, listMsg{seq: m.listSeq, msgs: inbox})
+	m.ag, _ = composer(t)
+	for _, c := range []struct {
+		id        int
+		key, want string
+	}{{1, "r", "alias@work.no"}, {3, "R", "post@work.no"}, {4, "f", "me@work.no"}} {
+		for i, x := range m.msgs {
+			if x.ID == c.id {
+				m.mcur = i
+			}
+		}
+		d := press(t, m, c.key).draft
+		if d == nil || d.From != c.want {
+			t.Errorf("%s on message %d: from %+v, want %s (the identity it was addressed to, else the account's first)", c.key, c.id, d, c.want)
+		}
+	}
 }
 
 func TestComposeReplyWritesAndRevises(t *testing.T) {
@@ -115,8 +142,8 @@ func TestComposeReplyWritesAndRevises(t *testing.T) {
 	}
 }
 
-// styleBox is the text in the box right above the agent input, "" when there
-// is none.
+// styleBox is the text in the box right above the agent input (the
+// rightmost box on its rows), "" when there is none.
 func styleBox(t *testing.T, m Model) string {
 	t.Helper()
 	lines := strings.Split(screen(m), "\n")
@@ -125,8 +152,11 @@ func styleBox(t *testing.T, m Model) string {
 			if i < 3 || !strings.Contains(lines[i-1], "╰") || !strings.Contains(lines[i-3], "╭") {
 				return ""
 			}
-			cells := strings.Split(strings.TrimRight(lines[i-2], " │"), "│")
-			return strings.TrimSpace(cells[len(cells)-1]) // the rightmost cell: the agent column
+			top := lines[i-3]
+			a := strings.LastIndex(top, "╭")
+			b := a + strings.Index(top[a:], "╮")
+			mid := []rune(lines[i-2])
+			return strings.TrimSpace(string(mid[utf8.RuneCountInString(top[:a])+1 : utf8.RuneCountInString(top[:b])]))
 		}
 	}
 	t.Fatalf("no input on screen:\n%s", screen(m))

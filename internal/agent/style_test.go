@@ -111,7 +111,7 @@ func TestAskTellsEachIdentitysTone(t *testing.T) {
 
 func TestSaveStyle(t *testing.T) {
 	lt := configDir(t, map[string]string{"identities.json": `{"Me@X.no": {"tone": "casual"}, "other@x.no": {"tone": "neutral", "length": "long"}}`})
-	if err := SaveStyle("me@x.no", Style{Tone: "formal", Length: "short"}); err != nil {
+	if err := SaveStyle("", "me@x.no", Style{Tone: "formal", Length: "short"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := StyleFor("ME@x.no"); got != (Style{"formal", "short"}) {
@@ -124,8 +124,33 @@ func TestSaveStyle(t *testing.T) {
 		t.Errorf("the old entry in another case must be replaced:\n%s", b)
 	}
 	configDir(t, nil)
-	if err := SaveStyle("new@x.no", Style{Tone: "neutral", Length: "medium"}); err != nil || StyleFor("new@x.no").Tone != "neutral" {
+	if err := SaveStyle("", "new@x.no", Style{Tone: "neutral", Length: "medium"}); err != nil || StyleFor("new@x.no").Tone != "neutral" {
 		t.Errorf("save without a file: %v", err)
+	}
+}
+
+func TestSaveStyleMovesFromTheOldEmail(t *testing.T) {
+	lt := configDir(t, map[string]string{"identities.json": `{"Old@x.no": {"tone": "casual"}, "other@x.no": {"tone": "neutral"}}`})
+	if err := SaveStyle("old@x.no", "new@x.no", Style{Tone: "formal", Length: "short"}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(lt, "identities.json"))
+	if strings.Contains(string(b), "Old@x.no") || StyleFor("new@x.no") != (Style{"formal", "short"}) || StyleFor("other@x.no").Tone != "neutral" {
+		t.Errorf("the style moves to the new email, the old entry dropped, others kept:\n%s", b)
+	}
+	if entries, _ := os.ReadDir(lt); len(entries) != 1 {
+		t.Errorf("a temp file was left behind: %v", entries)
+	}
+}
+
+func TestSaveStyleKeepsAnUnreadableFile(t *testing.T) {
+	broken := `{"me@x.no": {"tone": "formal"`
+	lt := configDir(t, map[string]string{"identities.json": broken})
+	if err := SaveStyle("", "new@x.no", Style{Tone: "neutral", Length: "medium"}); err == nil {
+		t.Error("saving over a file that does not parse: want an error")
+	}
+	if b, _ := os.ReadFile(filepath.Join(lt, "identities.json")); string(b) != broken {
+		t.Errorf("the unreadable file was overwritten:\n%s", b)
 	}
 }
 

@@ -32,7 +32,8 @@ type assistant struct {
 	busy      bool
 	state     string // "thinking…" while busy
 	stop      context.CancelFunc
-	scroll    int // conversation rows scrolled up from the bottom (pgup/pgdown)
+	scroll    int    // conversation rows scrolled up from the bottom (pgup/pgdown)
+	note      string // the style note of the latest draft it proposed, boxed above the input
 	input     textinput.Model
 	inputInit bool
 }
@@ -149,7 +150,7 @@ func (m Model) keyAssistant(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.ag.Reset()
-		a.lines, a.found, a.fcur, a.onFound, a.scroll = nil, nil, 0, false, 0
+		a.lines, a.found, a.fcur, a.onFound, a.scroll, a.note = nil, nil, 0, false, 0, ""
 		m.status = "new conversation"
 		return m, nil
 	case "pgup":
@@ -287,13 +288,18 @@ func (m Model) asstLines(w, rows int) []string {
 		all = []string{dim.Render("Search, ask, or have it act on your mail (it asks y/n before changing anything)."),
 			dim.Render("z on a message asks for its summary here. ctrl+n starts a new conversation.")}
 	}
-	h := rows - 1
+	box := noteBox(m.asst.note, w)
+	if len(box)+1 > rows {
+		box = nil
+	}
+	h := rows - 1 - len(box)
 	scroll := min(m.asst.scroll, max(0, len(all)-h))
 	end := len(all) - scroll
 	view := all[max(0, end-h):end]
 	for len(view) < h {
 		view = append(view, "")
 	}
+	view = append(view, box...)
 	if c := m.confirm; c != nil && c.reply != nil {
 		return append(view, confirmSt.Render(ansi.Truncate(render.Sanitize(c.text)+"? [y/n]", w, "…")))
 	}

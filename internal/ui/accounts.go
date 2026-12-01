@@ -358,7 +358,7 @@ func (m Model) submitAcctForm() (tea.Model, tea.Cmd) {
 				_, err = c.UpdateIdentity(ctx, id)
 			}
 			if err == nil {
-				err = agent.SaveStyle(id.Email, style)
+				err = agent.SaveStyle(f.ident.Email, id.Email, style) // an email change moves the style
 			}
 			return acctDoneMsg{form: f, text: text, err: err, folders: true}
 		}

@@ -67,3 +67,18 @@ func TestAskGivesEachIdentitysSignOff(t *testing.T) {
 		}
 	}
 }
+
+func TestReviseDraftFromNoIdentitySignsOffWithTheClosingAlone(t *testing.T) {
+	configDir(t, nil)
+	srv, reqs := llm(t, func(int) string {
+		return choice(`{"content":"{\"subject\":\"\",\"to\":\"\",\"cc\":\"\",\"lines\":[\"Hi\"],\"note\":\"ok\"}"}`)
+	})
+	a := &Agent{URL: srv.URL, HTTP: srv.Client(), accounts: signedAccounts}
+	if _, err := a.ReviseDraft(context.Background(), tb.Draft{Kind: tb.Reply, From: "stranger@y.no"}, "", nil, "say hi"); err != nil {
+		t.Fatal(err)
+	}
+	sys := reqs()[0]["messages"].([]any)[0].(map[string]any)["content"].(string)
+	if !strings.Contains(sys, "closing phrase") || strings.Contains(sys, "first name:") {
+		t.Errorf("no identity, no name: want the closing phrase alone:\n%s", sys)
+	}
+}

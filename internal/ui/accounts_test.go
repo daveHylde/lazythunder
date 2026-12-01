@@ -126,7 +126,7 @@ func TestIdentityFormStyleChoices(t *testing.T) {
 	if v := f.values(); v["tone"] != "friendly" || v["length"] != "medium" {
 		t.Fatalf("unconfigured identity shows %q", v)
 	}
-	if err := agent.SaveStyle("a@x.org", agent.Style{Tone: "formal", Length: "long"}); err != nil {
+	if err := agent.SaveStyle("", "a@x.org", agent.Style{Tone: "formal", Length: "long"}); err != nil {
 		t.Fatal(err)
 	}
 	f = identityForm(d, tb.IdentityFull{Email: "a@x.org"})
@@ -148,5 +148,27 @@ func TestIdentityFormStyleChoices(t *testing.T) {
 	}
 	if _, err := parseIdentity(f.values(), tb.IdentityFull{}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestIdentityEmailChangeMovesItsStyle(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if err := agent.SaveStyle("", "old@x.org", agent.Style{Tone: "formal", Length: "long"}); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := newTestHub(t)
+	m := testModel(t, c)
+	f := identityForm(tb.AccountDetails{ID: "account1"}, tb.IdentityFull{ID: "id1", Email: "old@x.org"})
+	f.fields[0].in.SetValue("new@x.org")
+	m.accts = &acctScreen{form: f}
+	mm, cmd := m.submitAcctForm()
+	if done, _ := run(t, cmd).(acctDoneMsg); done.err != nil || mm == nil {
+		t.Fatalf("save: %v", done.err)
+	}
+	if got := agent.StyleFor("new@x.org"); got != (agent.Style{Tone: "formal", Length: "long"}) {
+		t.Errorf("the style did not follow the new email: %+v", got)
+	}
+	if got := agent.StyleFor("old@x.org"); got != agent.DefaultStyle {
+		t.Errorf("the old email keeps a style: %+v", got)
 	}
 }

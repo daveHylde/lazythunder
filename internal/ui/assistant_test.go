@@ -270,6 +270,13 @@ func TestAssistantDraftOpensComposeAndReturns(t *testing.T) {
 	if m.draft != nil || m.mode != mAssistant || !strings.Contains(screen(m), "✦ Drafted.") {
 		t.Fatalf("after compose: mode %d\n%s", m.mode, screen(m))
 	}
+	if box := styleBox(t, m); box != "casual · short (bias short)" {
+		t.Fatalf("the assistant shows the latest note above its own input: box %q\n%s", box, screen(m))
+	}
+	m = press(t, m, "ctrl+n")
+	if box := styleBox(t, m); box != "" {
+		t.Fatalf("a new conversation drops the note: box %q", box)
+	}
 }
 
 func TestAssistantNarrowStacks(t *testing.T) {

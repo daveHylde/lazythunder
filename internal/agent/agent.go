@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/daveHylde/lazythunder/internal/tb"
@@ -47,6 +48,7 @@ type Agent struct {
 	TB         *tb.Client
 	History    []Msg
 	HTTP       *http.Client
+	mu         sync.Mutex   // guards accounts: Ask and ReviseDraft run concurrently
 	accounts   []tb.Account // for the identity list in the system prompt, loaded once
 }
 
@@ -132,19 +134,16 @@ Reply guide:
 // Ask runs one user turn to completion and returns the assistant's final text.
 // viewCtx describes what the user is looking at (folder, selected message).
 func (a *Agent) Ask(ctx context.Context, user, viewCtx string, h Hooks) (string, error) {
-	if a.accounts == nil {
-		accts, err := a.TB.Accounts(ctx)
-		if err != nil {
-			return "", err
-		}
-		a.accounts = accts
+	accts, err := a.loadAccounts(ctx)
+	if err != nil {
+		return "", err
 	}
 	// The system prompt is rebuilt each turn so the view context and styles stay current.
 	g := LoadGuide()
 	var ids, guide strings.Builder
 	guide.WriteString(g["general"])
 	used := map[string]bool{}
-	for _, ac := range a.accounts {
+	for _, ac := range accts {
 		for _, id := range ac.Identities {
 			s := StyleFor(id.Email)
 			fmt.Fprintf(&ids, "- account %s: %s <%s> (identity %s, tone %s, length %s)\n%s\n", ac.ID, id.Name, id.Email, id.ID, s.Tone, s.Length, signoff(id))

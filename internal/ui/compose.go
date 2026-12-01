@@ -363,12 +363,8 @@ func (m Model) composeChatLines(w, rows int) []string {
 	if m.ag.Enabled() {
 		in = strings.Split(m.compose.View(), "\n")
 	}
-	if m.draftNote != "" {
-		box := strings.Split(lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("8")).
-			Width(w-2).Render(render.Text(m.draftNote, w-2)), "\n")
-		if len(box)+len(in) <= rows {
-			in = append(box, in...)
-		}
+	if box := noteBox(m.draftNote, w); len(box)+len(in) <= rows {
+		in = append(box, in...)
 	}
 	room := max(0, rows-len(in))
 	chat = chat[max(0, len(chat)-room):]
@@ -376,6 +372,15 @@ func (m Model) composeChatLines(w, rows int) []string {
 		chat = append(chat, "")
 	}
 	return append(chat, in...)
+}
+
+// noteBox is the agent's style note boxed to width w, nil when there is none.
+func noteBox(note string, w int) []string {
+	if note == "" {
+		return nil
+	}
+	return strings.Split(lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("8")).
+		Width(w-2).Render(render.Text(note, w-2)), "\n")
 }
 
 // composeHint is the status line's key hint in compose mode.
