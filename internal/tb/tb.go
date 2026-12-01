@@ -256,9 +256,11 @@ func (c *Client) Events(ctx context.Context) (<-chan Event, error) {
 }
 
 type Identity struct {
-	ID    string `json:"id"`
-	Email string `json:"email"`
-	Name  string `json:"name"`
+	ID              string `json:"id"`
+	Email           string `json:"email"`
+	Name            string `json:"name"`
+	Signature       string `json:"signature"`
+	SignatureIsHTML bool   `json:"signatureIsHTML"`
 }
 
 type Account struct {

@@ -34,7 +34,7 @@ Message ids are Thunderbird MailExtension message ids (ints).
 | op | params | data |
 |---|---|---|
 | `health` | – | `{"version": "..."}` |
-| `accounts` | – | `[Account]` with identities |
+| `accounts` | – | `[Account]` with identities (`id`, `email`, `name`, `signature`, `signatureIsHTML`) |
 | `folders` | – | `[Folder]`, every folder of every account, with unread/total counts and depth |
 | `search` | `from`, `subject`, `folder` (id), `since`, `until` (RFC 3339), `unread`, `includeJunk`, `limit` | `Page`. Header filters only (no full text). Junk excluded unless `includeJunk`. `hasMore` when more than `limit` matched |
 | `byMessageId` | `lookups: [{id: headerMessageId, folders?: [folder id]}]` | `[Message]`, every copy found; `folders` limits the search to those folders |
@@ -48,7 +48,7 @@ Message ids are Thunderbird MailExtension message ids (ints).
 | `move` | `ids`, `folder` | – |
 | `archive` | `ids` | – |
 | `delete` | `ids` (to trash) | – |
-| `submit` | `kind`: new/reply/replyAll/forward, `replyTo` (id), `from` (identity email; replies and forwards default to the identity in the message's account it was addressed to, else that account's default), `to`, `cc`, `subject`, `body` (plain text), `send` (bool; false saves a draft) | – |
+| `submit` | `kind`: new/reply/replyAll/forward, `replyTo` (id), `from` (identity email; replies and forwards default to the identity in the message's account it was addressed to, else that account's default), `to`, `cc`, `subject`, `body` (plain text: the whole text, signature included; Thunderbird's identity signature is left out, a reply adds only the quote below it), `send` (bool; false saves a draft) | – |
 
 ## Account management
 

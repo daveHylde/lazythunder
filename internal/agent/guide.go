@@ -16,7 +16,7 @@ var guideSections = []struct{ name, text string }{
 No fluff, no filler, no repeating the question back.
 Do not invent facts, dates, prices or promises the user did not give; if something is missing, leave a clear [placeholder].
 Never add a subject line or quoted text.
-End with the closing phrase and my first name, from the identity the email is sent from.`},
+End with the signoff of the identity the email is sent from.`},
 	{"tone formal", `Greeting "Dear Ms./Mr. <last name>,", closing "Kind regards,".
 Full sentences, no contractions, no emoji; the polite form (Sie/vous) where the language has one.`},
 	{"tone neutral", `Greeting "Hello <first name>,", closing "Best regards,".

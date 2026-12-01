@@ -168,3 +168,50 @@ test("replies and forwards go out from the identity the message was addressed to
     delete api.compose.beginForward;
   }
 });
+
+test("accounts carry each identity's signature and whether it is HTML", async () => {
+  const api = globalThis.messenger;
+  const list = api.accounts.list;
+  api.accounts.list = async () => [{ id: "account1", name: "A", type: "imap", identities: [
+    { id: "id1", email: "me@x", name: "Me", signature: "Me\nAcme", signatureIsPlainText: true },
+    { id: "id2", email: "b@x", name: "B", signature: "<b>B</b>", signatureIsPlainText: false },
+  ] }];
+  try {
+    const r = await bg.handle({ id: 13, op: "accounts" });
+    assert.deepEqual(r.data[0].identities, [
+      { id: "id1", email: "me@x", name: "Me", signature: "Me\nAcme", signatureIsHTML: false },
+      { id: "id2", email: "b@x", name: "B", signature: "<b>B</b>", signatureIsHTML: true },
+    ]);
+  } finally {
+    api.accounts.list = list;
+  }
+});
+
+test("a reply drops the signature Thunderbird put in, then puts the body above the quote", async () => {
+  const api = globalThis.messenger;
+  api.compose.beginReply = async (id, type) => { calls.push(["beginReply", id, type]); return { id: 44 }; };
+  api.tabs.executeScript = async (tab, d) => { calls.push(["executeScript", tab, d]); };
+  api.compose.getComposeDetails = async (tab) => { calls.push(["get", tab]); return { isPlainText: true, plainTextBody: "> hi" }; };
+  api.compose.setComposeDetails = async (tab, d) => calls.push(["set", tab, d]);
+  try {
+    calls.length = 0;
+    const r = await bg.handle({ id: 14, op: "submit", params: { kind: "reply", replyTo: 1, body: "Hello\n\nCheers,\nMe\nAcme" } });
+    assert.equal(r.ok, true, r.error);
+    assert.deepEqual(calls.map((c) => c[0]), ["beginReply", "executeScript", "get", "set", "save", "remove"]);
+    assert.deepEqual(calls[3], ["set", 44, { plainTextBody: "Hello\n\nCheers,\nMe\nAcme\n\n> hi" }]);
+
+    // The script removes the top-level .moz-signature (where Thunderbird keeps the identity's) and the <br> before it.
+    const removed = [];
+    const el = (name) => ({ nodeName: name, remove: () => removed.push(name) });
+    const sig = { ...el("DIV"), previousSibling: el("BR") };
+    let selector;
+    new Function("document", calls[1][2].code)({ querySelectorAll: (s) => { selector = s; return [sig]; } });
+    assert.equal(selector, "body > .moz-signature");
+    assert.deepEqual(removed, ["BR", "DIV"]);
+  } finally {
+    delete api.compose.beginReply;
+    delete api.tabs.executeScript;
+    delete api.compose.getComposeDetails;
+    delete api.compose.setComposeDetails;
+  }
+});

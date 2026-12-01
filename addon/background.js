@@ -64,7 +64,9 @@ const OPS = {
   async accounts() {
     return (await api.accounts.list(false)).map((a) => ({
       id: a.id, name: a.name, type: a.type,
-      identities: (a.identities || []).map((i) => ({ id: i.id, email: i.email, name: i.name })),
+      identities: (a.identities || []).map((i) => ({
+        id: i.id, email: i.email, name: i.name, signature: i.signature ?? "", signatureIsHTML: i.signatureIsPlainText === false,
+      })),
     }));
   },
 
@@ -214,6 +216,7 @@ const OPS = {
         // a body passed to beginReply would replace the quote.
         tab = await api.compose.beginReply(id, p.kind === "replyAll" ? "replyToAll" : "replyToSender", prune({ identityId }));
         try {
+          await api.tabs.executeScript(tab.id, { code: DROP_SIGNATURE });
           await prependReply(tab.id, body);
         } catch (e) {
           await closeTab(tab.id);
@@ -532,6 +535,15 @@ function buildThreadIds(raw) {
     stripAngle(parseHeader(raw, "Message-ID")),
   ].filter(Boolean));
 }
+
+// Removes the identity's signature Thunderbird put into a reply: the top-level .moz-signature
+// (where Thunderbird looks for it on an identity switch) and the <br> before it. Our body is
+// the whole text, signature included, like the plainTextBody of new mail and forwards, which
+// replaces Thunderbird's. Runs in the compose editor (needs the compose permission).
+const DROP_SIGNATURE = `for (const sig of document.querySelectorAll("body > .moz-signature")) {
+  if (sig.previousSibling?.nodeName === "BR") sig.previousSibling.remove();
+  sig.remove();
+}`;
 
 async function prependReply(tabId, text) {
   const original = await api.compose.getComposeDetails(tabId);

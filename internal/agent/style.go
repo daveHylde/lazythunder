@@ -1,11 +1,14 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/daveHylde/lazythunder/internal/tb"
 )
 
 // Tones and length biases a writing style can have.
@@ -84,4 +87,31 @@ func SaveStyle(email string, s Style) error {
 		return err
 	}
 	return os.WriteFile(path, append(b, '\n'), 0o644)
+}
+
+// signoff tells the model how an email sent from identity id ends: the tone's
+// closing phrase, then id's plain-text signature copied exactly. An HTML or
+// empty signature is never pasted: the first name from id's name stands in.
+func signoff(id tb.Identity) string {
+	if sig := strings.Trim(id.Signature, "\r\n"); strings.TrimSpace(sig) != "" && !id.SignatureIsHTML {
+		return "Signoff: the tone's closing phrase, then on the next lines this signature, copied exactly (every line, character for character, nothing added):\n<<<\n" + sig + "\n>>>"
+	}
+	first, _, _ := strings.Cut(strings.TrimSpace(id.Name), " ")
+	return "Signoff: the tone's closing phrase, then on the next line my first name: " + first
+}
+
+// identity is the identity with this email (any case), the zero Identity
+// when there is none. The accounts are loaded once.
+func (a *Agent) identity(ctx context.Context, email string) tb.Identity {
+	if a.accounts == nil && a.TB != nil {
+		a.accounts, _ = a.TB.Accounts(ctx) // unreachable: retried next time; the sign-off falls back
+	}
+	for _, ac := range a.accounts {
+		for _, id := range ac.Identities {
+			if strings.EqualFold(id.Email, email) {
+				return id
+			}
+		}
+	}
+	return tb.Identity{}
 }

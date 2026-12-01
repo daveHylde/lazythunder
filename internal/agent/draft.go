@@ -84,7 +84,7 @@ func (a *Agent) ReviseDraft(ctx context.Context, d tb.Draft, original string, hi
 		fmt.Fprintf(&user, "Instruction: %s\n\nDraft body:\n<<<\n%s\n>>>\n\nRewrite the draft so it follows the instruction: %s", instruction, body, instruction)
 	}
 	var r Revision
-	err := a.structured(ctx, "draft", revisePrompt+LoadGuide().styleGuide(StyleFor(d.From)), user.String(), reviseSchema, 500+len(body), &r)
+	err := a.structured(ctx, "draft", revisePrompt+LoadGuide().styleGuide(StyleFor(d.From))+"\n\n"+signoff(a.identity(ctx, d.From)), user.String(), reviseSchema, 500+len(body), &r)
 	r.Subject, r.To, r.Cc = noThoughts(r.Subject), noThoughts(r.To), noThoughts(r.Cc)
 	// Lines, not one string: asked for "\n" inside a JSON string, the local model
 	// wrote "\fredag" for a new paragraph (a form feed eating the F).
