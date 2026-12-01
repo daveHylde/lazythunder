@@ -37,11 +37,13 @@ type (
 const editedByHand = "(I edited the draft by hand)"
 
 // openDraft opens compose mode for d. A draft that already has a body (the
-// assistant's) is v1; an empty one waits for the gist in the input.
-func (m Model) openDraft(d tb.Draft) Model {
+// assistant's) is v1; an empty one waits for the gist in the input. note is
+// the agent's style note for it, if any.
+func (m Model) openDraft(d tb.Draft, note string) Model {
 	m.draft, m.draftCtx, m.draftFile, m.mode = &d, m.contextFor(d), "", mDraft
 	m.draftGen++
 	m.draftUndo, m.draftAsks, m.draftChat, m.revising, m.draftTop, m.draftBase = nil, nil, nil, false, 0, 0
+	m.draftNote = note
 	if strings.TrimSpace(d.Body) != "" {
 		m.draftBase = 1
 		m.draftChat = []string{"✦ drafted by the assistant (v1)"}
@@ -109,7 +111,7 @@ func composeRows(in textarea.Model) int {
 
 // startCompose opens compose mode; without AI it goes straight to $EDITOR.
 func (m Model) startCompose(d tb.Draft) (tea.Model, tea.Cmd) {
-	m = m.openDraft(d)
+	m = m.openDraft(d, "")
 	if !m.ag.Enabled() {
 		return m, m.edit()
 	}
@@ -273,7 +275,7 @@ func (m Model) applyRevision(msg revisedMsg) (tea.Model, tea.Cmd) {
 	d := *m.draft
 	m.draftUndo, m.draftAsks = append(m.draftUndo, d), append(m.draftAsks, msg.ask)
 	d.Subject, d.To, d.Cc, d.Body = msg.r.Subject, msg.r.To, msg.r.Cc, msg.r.Body
-	m.draft = &d
+	m.draft, m.draftNote = &d, msg.r.Note
 	m.draftChat = append(m.draftChat, fmt.Sprintf("✦ %s (v%d)", msg.r.Note, m.version()))
 	if m.compose.Placeholder != "" {
 		m.compose.Placeholder = `how should it change? e.g. "shorter", "in English"`
@@ -344,7 +346,7 @@ func (m Model) viewCompose() string {
 }
 
 // composeChatLines is the end of this draft's conversation with the input
-// box on the bottom rows.
+// box on the bottom rows and the style note boxed right above it.
 func (m Model) composeChatLines(w, rows int) []string {
 	var chat []string
 	for _, c := range m.draftChat {
@@ -361,12 +363,24 @@ func (m Model) composeChatLines(w, rows int) []string {
 	if m.ag.Enabled() {
 		in = strings.Split(m.compose.View(), "\n")
 	}
+	if box := noteBox(m.draftNote, w); len(box)+len(in) <= rows {
+		in = append(box, in...)
+	}
 	room := max(0, rows-len(in))
 	chat = chat[max(0, len(chat)-room):]
 	for len(chat) < room {
 		chat = append(chat, "")
 	}
 	return append(chat, in...)
+}
+
+// noteBox is the agent's style note boxed to width w, nil when there is none.
+func noteBox(note string, w int) []string {
+	if note == "" {
+		return nil
+	}
+	return strings.Split(lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("8")).
+		Width(w-2).Render(render.Text(note, w-2)), "\n")
 }
 
 // composeHint is the status line's key hint in compose mode.

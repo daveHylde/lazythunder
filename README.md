@@ -169,7 +169,7 @@ Press `?` in the app for the full list.
 | **Clean up** | `U` unsubscribe and trash |
 | **Assistant** | `:` or `alt+0` open · `enter` ask · `tab` Found list (`j` `k`, `enter` opens the message, `esc` there comes back) · `ctrl+n` new conversation · `pgup` `pgdown` scroll · `esc` cancel a running request, else back to your mail · `z` on a message: summarize it and its thread in the Assistant |
 | **Compose** | type what to say + `enter` writes the draft, then each message revises it · `alt+enter`/`ctrl+j` new line · `ctrl+z` undo · `ctrl+e` edit in `$EDITOR` · `pgup` `pgdown` scroll the draft · `ctrl+s` send (y/n) · `ctrl+d` save to Drafts · `esc` close (save / discard / keep writing) · AI off: `e` editor, `u` undo |
-| **Accounts** | `ctrl+a` accounts screen · `a` add · `e` edit servers or identity · `D` remove (local copy only, server untouched) · `i` add identity · `x` delete identity · `*` default identity |
+| **Accounts** | `ctrl+a` accounts screen · `a` add · `e` edit servers or identity (identities also set tone and length bias, `←`/`→` to change) · `D` remove (local copy only, server untouched) · `i` add identity · `x` delete identity · `*` default identity |
 
 Resting on a message for a second marks it read and moves its summary to the front of the queue.
 
@@ -187,7 +187,8 @@ Everything is set with environment variables.
 
 | File | |
 |---|---|
-| `~/.config/lazythunder/reply-guide.md` | how AI replies are written: language, tone, length, greeting and sign-off. Created on first use; edit it to taste. |
+| `~/.config/lazythunder/reply-guide.md` | how AI emails are written, in `[sections]`: `[general]` rules and one `[tone …]` per tone (formal, neutral, casual, friendly) and one `[length …]` template per length (short, medium, long). Created on first use; edit it to taste. A section you delete uses its built-in default. |
+| `~/.config/lazythunder/identities.json` | each identity's writing style, e.g. `{"me@work.no": {"tone": "formal", "length": "short"}}`. Missing or invalid: friendly, medium. |
 | `~/.local/share/lazythunder/lazythunder.db` | summaries, category tags, reply status and unsubscribe methods (SQLite, shared with the daemon) |
 | `~/.config/lazythunder/env` | environment for the background daemon (see below) |
 | `~/.cache/lazythunder/` | image cache |

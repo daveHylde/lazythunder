@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/daveHylde/lazythunder/internal/agent"
 	"github.com/daveHylde/lazythunder/internal/render"
 	"github.com/daveHylde/lazythunder/internal/tb"
 )
@@ -42,6 +43,7 @@ type acctForm struct {
 type formField struct {
 	key, label string
 	in         textinput.Model
+	options    []string // a choice field: in holds one of these, left/right/space cycle it
 }
 
 type (
@@ -260,6 +262,16 @@ func (m Model) keyAcctForm(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, f.focus(f.cur + 1)
 	case "shift+tab", "up":
 		return m, f.focus(f.cur - 1)
+	case "left", "right", " ":
+		if x := &f.fields[f.cur]; x.options != nil {
+			step := 1
+			if k.String() == "left" {
+				step = -1
+			}
+			i := slices.Index(x.options, x.in.Value()) + step
+			x.in.SetValue(x.options[(i%len(x.options)+len(x.options))%len(x.options)])
+			return m, nil
+		}
 	case "enter":
 		if f.cur < len(f.fields)-1 {
 			return m, f.focus(f.cur + 1)
@@ -334,15 +346,21 @@ func (m Model) submitAcctForm() (tea.Model, tea.Cmd) {
 			m.err = err.Error()
 			return m, nil
 		}
-		acct := f.acct
+		acct, style := f.acct, agent.Style{Tone: v["tone"], Length: v["length"]}
 		m.status = "saving " + id.Email + "…"
 		cmd = func() tea.Msg {
+			text := "saved " + id.Email
+			var err error
 			if id.ID == "" {
-				_, err := c.CreateIdentity(ctx, acct, id)
-				return acctDoneMsg{form: f, text: "added " + id.Email, err: err, folders: true}
+				text = "added " + id.Email
+				_, err = c.CreateIdentity(ctx, acct, id)
+			} else {
+				_, err = c.UpdateIdentity(ctx, id)
 			}
-			_, err := c.UpdateIdentity(ctx, id)
-			return acctDoneMsg{form: f, text: "saved " + id.Email, err: err, folders: true}
+			if err == nil {
+				err = agent.SaveStyle(f.ident.Email, id.Email, style) // an email change moves the style
+			}
+			return acctDoneMsg{form: f, text: text, err: err, folders: true}
 		}
 	}
 	m.err, a.busy = "", true
@@ -356,6 +374,13 @@ func field(key, label, val, placeholder string) formField {
 	in.Prompt, in.Placeholder, in.CharLimit = "", placeholder, 1000
 	in.SetValue(val)
 	return formField{key: key, label: label, in: in}
+}
+
+// choiceField is a field cycling through options, starting at val.
+func choiceField(key, label, val string, options []string) formField {
+	f := field(key, label, val, "")
+	f.options = options
+	return f
 }
 
 func secretField(key, label, placeholder string) formField {
@@ -502,12 +527,15 @@ func identityForm(d tb.AccountDetails, id tb.IdentityFull) *acctForm {
 	if id.ID != "" {
 		title = "Identity " + id.Email
 	}
+	style := agent.StyleFor(id.Email)
 	return &acctForm{kind: "identity", title: title, acct: d.ID, ident: id, fields: []formField{
 		field("email", "email", id.Email, "you@example.org"),
 		field("name", "name", id.Name, "shown as the sender"),
 		field("replyTo", "reply-to", id.ReplyTo, "optional"),
 		field("organization", "organization", id.Organization, "optional"),
-		field("signature", "signature", id.Signature, "optional")}}
+		field("signature", "signature", id.Signature, "optional"),
+		choiceField("tone", "tone", style.Tone, agent.Tones),
+		choiceField("length", "length bias", style.Length, agent.Lengths)}}
 }
 
 // guessServers prefills manual entry when no settings were found.
@@ -562,7 +590,11 @@ func (m Model) acctLines(w, h int) []string {
 			} else {
 				label = dim.Render(label)
 			}
-			lines = append(lines, label+x.in.View())
+			val := x.in.View()
+			if x.options != nil {
+				val = "‹ " + x.in.Value() + " ›"
+			}
+			lines = append(lines, label+val)
 		}
 		return lines
 	}
@@ -605,7 +637,7 @@ func (m Model) acctLines(w, h int) []string {
 
 func (m Model) acctHelp() string {
 	if m.accts.form != nil {
-		return "enter next/submit · esc cancel"
+		return "enter next/submit · ←/→ change choice · esc cancel"
 	}
 	return "a add · e edit · D remove · i add identity · x delete identity · * default · esc close"
 }

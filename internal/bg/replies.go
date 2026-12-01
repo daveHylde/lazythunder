@@ -36,8 +36,8 @@ func SearchSubject(s string) string {
 	return ""
 }
 
-// addrOf extracts the lower-cased email address from "Name <a@b>".
-func addrOf(a string) string {
+// AddrOf extracts the lower-cased email address from "Name <a@b>".
+func AddrOf(a string) string {
 	if i, j := strings.LastIndex(a, "<"), strings.LastIndex(a, ">"); i >= 0 && j > i {
 		a = a[i+1 : j]
 	}
@@ -66,7 +66,7 @@ func MatchReplies(msgs, sent []tb.Message) map[int]store.Reply {
 	out := map[int]store.Reply{}
 	for _, m := range msgs {
 		_, n := SplitSubject(m.Subject)
-		from := addrOf(m.Author)
+		from := AddrOf(m.Author)
 		for _, c := range bySubj[n] {
 			if !c.m.Date.After(m.Date) || c.m.ID == m.ID {
 				continue
@@ -84,7 +84,7 @@ func MatchReplies(msgs, sent []tb.Message) map[int]store.Reply {
 			if c.kind == 'r' {
 				hit := false
 				for _, r := range append(c.m.Recipients, c.m.CcList...) {
-					hit = hit || addrOf(r) == from
+					hit = hit || AddrOf(r) == from
 				}
 				if !hit {
 					continue

@@ -257,15 +257,25 @@ func TestAssistantEscCancelsThenCloses(t *testing.T) {
 
 func TestAssistantDraftOpensComposeAndReturns(t *testing.T) {
 	m, _, ch, _ := asstModel(t, script(
-		toolCall("propose_draft", `{"kind":"reply","message_id":1,"body":"Takk!"}`), answer("Drafted.")))
+		toolCall("propose_draft", `{"kind":"reply","message_id":1,"body":"Takk!","note":"casual · short (bias short)"}`), answer("Drafted.")))
 	m = askAsst(t, m, "reply thanks to alice", ch, nil)
 	if m.mode != mDraft || m.draft == nil || m.draft.Body != "Takk!" || !strings.Contains(screen(m), "drafted by the assistant (v1)") {
 		t.Fatalf("propose_draft: mode %d draft %+v", m.mode, m.draft)
+	}
+	if box := styleBox(t, m); box != "casual · short (bias short)" {
+		t.Fatalf("propose_draft's note above the input: box %q\n%s", box, screen(m))
 	}
 	m, cmd := pressCmd(t, press(t, m, "esc"), "n") // close, discard
 	m, _ = update(m, run(t, cmd))
 	if m.draft != nil || m.mode != mAssistant || !strings.Contains(screen(m), "✦ Drafted.") {
 		t.Fatalf("after compose: mode %d\n%s", m.mode, screen(m))
+	}
+	if box := styleBox(t, m); box != "casual · short (bias short)" {
+		t.Fatalf("the assistant shows the latest note above its own input: box %q\n%s", box, screen(m))
+	}
+	m = press(t, m, "ctrl+n")
+	if box := styleBox(t, m); box != "" {
+		t.Fatalf("a new conversation drops the note: box %q", box)
 	}
 }
 
