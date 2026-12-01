@@ -136,12 +136,13 @@ type Model struct {
 	draftUndo  []tb.Draft     // versions before each revision or edit (ctrl+z restores)
 	draftAsks  []string       // the instruction behind each version in draftUndo, sent as history
 	draftChat  []string       // compose column: "you: …" and "✦ …" notes, never the draft itself
+	draftNote  string         // the agent's latest style note, boxed above the input
 	draftBase  int            // 1 when the draft opened with a body (the assistant's v1)
 	draftTop   int            // compose: first draft line shown (pgup/pgdown)
 	compose    textarea.Model // compose: the instruction input
 	helpTop    int            // ? help: first body row shown
 	revising   bool           // an agent revision is in flight
-	pending    *tb.Draft      // agent draft waiting for the current draft to finish
+	pending    *draftMsg      // agent draft waiting for the current draft to finish
 	moveIDs    []int          // messages the move picker will move
 	marked     map[int]bool   // space-selected message ids; actions apply to all of them
 }
@@ -200,7 +201,10 @@ type (
 		remove []int // drop these ids from the list
 		reload bool  // reload the list (folder-wide changes)
 	}
-	draftMsg  struct{ d tb.Draft }
+	draftMsg struct {
+		d    tb.Draft
+		note string // the agent's style note
+	}
 	editedMsg struct {
 		path string
 		err  error
@@ -758,13 +762,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.loadFolders()
 	case draftMsg:
-		d := msg.d
 		if m.draft != nil {
-			m.pending = &d
+			m.pending = &msg
 			m.status = m.model() + " has a draft ready; it opens when you finish this one"
 			return m, nil
 		}
-		return m.openDraft(d), nil
+		return m.openDraft(msg.d, msg.note), nil
 	case editedMsg:
 		free := m.images.freeKitty() // the editor took the terminal: its images may be gone, send them again
 		mm, cmd := m.afterEdit(msg)
@@ -1426,7 +1429,7 @@ func (m Model) closeDraft() Model {
 	m.mode = m.modeAfterConfirm() // back to a picker or the accounts screen it opened over
 	if p := m.pending; p != nil {
 		m.pending = nil
-		return m.openDraft(*p)
+		return m.openDraft(p.d, p.note)
 	}
 	return m
 }

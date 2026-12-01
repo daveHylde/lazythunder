@@ -489,7 +489,7 @@ func discard(t *testing.T, m Model) Model {
 }
 
 func openTestDraft(m Model, d tb.Draft) Model {
-	m, _ = update(m, draftMsg{d})
+	m, _ = update(m, draftMsg{d: d})
 	return m
 }
 

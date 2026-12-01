@@ -41,7 +41,7 @@ func TestAskDeclinedActionAndDraft(t *testing.T) {
 	var proposed tb.Draft
 	text, err := a.Ask(context.Background(), "clean up", "folder x", Hooks{
 		Confirm: func(s string) bool { asked = s; return false },
-		Propose: func(d tb.Draft) { proposed = d },
+		Propose: func(d tb.Draft, _ string) { proposed = d },
 		Status:  func(string) {},
 	})
 	if err != nil || text != "Done." {

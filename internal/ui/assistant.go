@@ -200,7 +200,7 @@ func (m Model) ask(shown, prompt string) (Model, tea.Cmd) {
 		Status:  func(s string) { sendMsg(asstStateMsg(s)) },
 		Step:    func(s string) { sendMsg(asstStepMsg(s)) },
 		Found:   func(ms []tb.Message) { sendMsg(asstFoundMsg(ms)) },
-		Propose: func(d tb.Draft) { sendMsg(draftMsg{d}) },
+		Propose: func(d tb.Draft, note string) { sendMsg(draftMsg{d, note}) },
 		Confirm: func(text string) bool {
 			reply := make(chan bool, 1)
 			sendMsg(confirmMsg{text, reply})

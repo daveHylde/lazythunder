@@ -97,7 +97,7 @@ func msg(id int, subj string, read, flagged bool) map[string]any {
 func okHooks(t *testing.T, confirms *[]string) Hooks {
 	return Hooks{
 		Confirm: func(s string) bool { *confirms = append(*confirms, s); return true },
-		Propose: func(tb.Draft) { t.Error("unexpected draft") },
+		Propose: func(tb.Draft, string) { t.Error("unexpected draft") },
 		Status:  func(string) {},
 	}
 }
@@ -228,7 +228,7 @@ func TestToolArgumentValidation(t *testing.T) {
 		a := &Agent{TB: c}
 		out := a.call(context.Background(), tc.tool, tc.args, Hooks{
 			Confirm: func(string) bool { t.Errorf("%s %s: asked to confirm", tc.tool, tc.args); return true },
-			Propose: func(tb.Draft) { t.Errorf("%s %s: proposed", tc.tool, tc.args) },
+			Propose: func(tb.Draft, string) { t.Errorf("%s %s: proposed", tc.tool, tc.args) },
 		})
 		if !strings.HasPrefix(out, tc.want) {
 			t.Errorf("%s %s = %q, want prefix %q", tc.tool, tc.args, out, tc.want)
@@ -245,20 +245,22 @@ func TestProposeDraftKinds(t *testing.T) {
 	for _, tc := range []struct {
 		args string
 		want tb.Draft
+		note string
 	}{
-		{`{"kind":"new","to":"a@x.no","cc":"b@x.no","subject":"Hi","from":"me@x.no","body":"Hello"}`,
-			tb.Draft{Kind: tb.NewMail, From: "me@x.no", To: "a@x.no", Cc: "b@x.no", Subject: "Hi", Body: "Hello"}},
-		{`{"kind":"reply_all","message_id":3,"body":"Thanks"}`, tb.Draft{Kind: tb.ReplyAll, ReplyTo: 3, Body: "Thanks"}},
-		{`{"kind":"forward","message_id":4,"to":"c@x.no","body":"FYI"}`, tb.Draft{Kind: tb.Forward, ReplyTo: 4, To: "c@x.no", Body: "FYI"}},
+		{`{"kind":"new","to":"a@x.no","cc":"b@x.no","subject":"Hi","from":"me@x.no","body":"Hello","note":"formal · short (bias short)"}`,
+			tb.Draft{Kind: tb.NewMail, From: "me@x.no", To: "a@x.no", Cc: "b@x.no", Subject: "Hi", Body: "Hello"}, "formal · short (bias short)"},
+		{`{"kind":"reply_all","message_id":3,"body":"Thanks"}`, tb.Draft{Kind: tb.ReplyAll, ReplyTo: 3, Body: "Thanks"}, ""},
+		{`{"kind":"forward","message_id":4,"to":"c@x.no","body":"FYI"}`, tb.Draft{Kind: tb.Forward, ReplyTo: 4, To: "c@x.no", Body: "FYI"}, ""},
 	} {
 		var got []tb.Draft
+		var note string
 		a := &Agent{}
 		out := a.call(context.Background(), "propose_draft", tc.args, Hooks{
 			Confirm: func(string) bool { t.Error("drafts need no confirmation"); return false },
-			Propose: func(d tb.Draft) { got = append(got, d) },
+			Propose: func(d tb.Draft, n string) { got, note = append(got, d), n },
 		})
-		if len(got) != 1 || got[0] != tc.want || strings.HasPrefix(out, "error") {
-			t.Errorf("%s: got %+v, %q", tc.args, got, out)
+		if len(got) != 1 || got[0] != tc.want || note != tc.note || strings.HasPrefix(out, "error") {
+			t.Errorf("%s: got %+v note %q, %q", tc.args, got, note, out)
 		}
 	}
 }
@@ -349,7 +351,7 @@ func TestAskReadsThroughHubAndKeepsHistory(t *testing.T) {
 	a := &Agent{URL: srv.URL, TB: c, HTTP: srv.Client()}
 	var status []string
 	var found []int
-	h := Hooks{Confirm: func(string) bool { return false }, Propose: func(tb.Draft) {}, Status: func(string) {},
+	h := Hooks{Confirm: func(string) bool { return false }, Propose: func(tb.Draft, string) {}, Status: func(string) {},
 		Step:  func(s string) { status = append(status, s) },
 		Found: func(ms []tb.Message) { found = append(found, ms[0].ID) }}
 	text, err := a.Ask(context.Background(), "what is 7?", "Inbox", h)
@@ -521,6 +523,9 @@ func TestReviseDraft(t *testing.T) {
 	system, user := msgs[0].(map[string]any)["content"].(string), msgs[1].(map[string]any)["content"].(string)
 	if !strings.Contains(system, "Language: write in the language") {
 		t.Error("reply guide not in the prompt")
+	}
+	if !strings.Contains(system, `note: start with tone · length (reason)`) {
+		t.Error("the note must report the tone and length used")
 	}
 	for _, want := range []string{"Black Friday!", "Lang tekst.", "Instruction: kortere", "- ja takk, fredag\n- mer formell\n"} {
 		if !strings.Contains(user, want) {

@@ -28,7 +28,7 @@ Do not invent facts, dates, prices or promises; leave a clear [placeholder] for 
 Return the whole new body in "lines", one string per line and "" for a blank line between paragraphs, without quoted text from the original email. Keep the subject unless the instruction is about it.
 Keep to and cc unless the instruction changes the recipients.
 changes: first list the concrete edits you will make (e.g. "Hei Kari → Kjære Kari", "add a sentence thanking her for the invitation"); then write lines that make exactly those edits.
-note: what you did in at most 10 words, e.g. "draft written" or "translated to English, cut 2 sentences".
+note: start with tone · length (reason) you used, then what you did in at most 10 words, e.g. "friendly · medium (sender long, bias short): draft written" or "formal · short (asked shorter): cut 2 sentences".
 The user's reply guide below sets the defaults for a first draft, in the tone of the identity the email is sent from; an instruction always overrides it (a "warmer, longer" or "more formal" request wins over the guide's length and tone).
 Reply guide:
 `

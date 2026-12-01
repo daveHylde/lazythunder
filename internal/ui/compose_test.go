@@ -115,6 +115,43 @@ func TestComposeReplyWritesAndRevises(t *testing.T) {
 	}
 }
 
+// styleBox is the text in the box right above the agent input, "" when there
+// is none.
+func styleBox(t *testing.T, m Model) string {
+	t.Helper()
+	lines := strings.Split(screen(m), "\n")
+	for i, l := range lines {
+		if strings.Contains(l, "│> ") {
+			if i < 3 || !strings.Contains(lines[i-1], "╰") || !strings.Contains(lines[i-3], "╭") {
+				return ""
+			}
+			cells := strings.Split(strings.TrimRight(lines[i-2], " │"), "│")
+			return strings.TrimSpace(cells[len(cells)-1]) // the rightmost cell: the agent column
+		}
+	}
+	t.Fatalf("no input on screen:\n%s", screen(m))
+	return ""
+}
+
+func TestComposeStyleNoteAboveInput(t *testing.T) {
+	m := loaded(t, nil)
+	m.ag, _ = composer(t,
+		agent.Revision{Body: "Hi Alice,\n\nFriday works for me, see you then.", Note: "friendly · medium (sender long, bias short)"},
+		agent.Revision{Body: "Hi Alice,\n\nFriday works.", Note: "friendly · short (asked shorter)"})
+	m = press(t, m, "r")
+	if box := styleBox(t, m); box != "" {
+		t.Fatalf("no note before the first draft, box %q", box)
+	}
+	m = instruct(t, m, "yes friday works")
+	if box := styleBox(t, m); box != "friendly · medium (sender long, bias short)" {
+		t.Fatalf("v1 box %q:\n%s", box, screen(m))
+	}
+	m = instruct(t, m, "shorter")
+	if box := styleBox(t, m); box != "friendly · short (asked shorter)" {
+		t.Fatalf("v2 box %q: the latest note replaces the previous one", box)
+	}
+}
+
 func TestComposeNewMailTakesRecipients(t *testing.T) {
 	m := loaded(t, nil)
 	m.ag, _ = composer(t, agent.Revision{To: "bob@x.no", Subject: "Friday", Body: "Hi Bob", Note: "draft written"})
@@ -178,10 +215,10 @@ func TestComposeSendAsksFirst(t *testing.T) {
 
 func TestLateRevisionIgnoredForAnotherDraft(t *testing.T) {
 	m := loaded(t, nil)
-	m = m.openDraft(tb.Draft{Kind: tb.NewMail, Body: "first"})
+	m = m.openDraft(tb.Draft{Kind: tb.NewMail, Body: "first"}, "")
 	gen := m.draftGen
 	m = m.closeDraft()
-	m = m.openDraft(tb.Draft{Kind: tb.NewMail, Body: "second"})
+	m = m.openDraft(tb.Draft{Kind: tb.NewMail, Body: "second"}, "")
 	m, _ = update(m, revisedMsg{gen: gen, r: agent.Revision{Body: "rewritten first"}})
 	if m.draft.Body != "second" || m.version() != 1 {
 		t.Fatalf("a revision of the closed draft replaced the open one: %q", m.draft.Body)

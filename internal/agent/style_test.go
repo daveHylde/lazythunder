@@ -91,7 +91,7 @@ func TestAskTellsEachIdentitysTone(t *testing.T) {
 	a := &Agent{URL: srv.URL, HTTP: srv.Client(), accounts: []tb.Account{{ID: "account1", Identities: []tb.Identity{
 		{ID: "id1", Email: "work@x.no", Name: "Dave Work"}, {ID: "id2", Email: "home@x.no", Name: "Dave"}}}}}
 	var proposed tb.Draft
-	if _, err := a.Ask(context.Background(), "write to b formally", "inbox", Hooks{Propose: func(d tb.Draft) { proposed = d }, Status: func(string) {}}); err != nil {
+	if _, err := a.Ask(context.Background(), "write to b formally", "inbox", Hooks{Propose: func(d tb.Draft, _ string) { proposed = d }, Status: func(string) {}}); err != nil {
 		t.Fatal(err)
 	}
 	if proposed.From != "work@x.no" {
@@ -99,7 +99,7 @@ func TestAskTellsEachIdentitysTone(t *testing.T) {
 	}
 	sys := (*seen)[0][0].Content
 	for _, want := range []string{"Dave Work <work@x.no> (identity id1, tone formal, ", "Dave <home@x.no> (identity id2, tone friendly, ",
-		formalWords, friendlyWords, "[placeholder]"} {
+		formalWords, friendlyWords, "[placeholder]", `"note" starting with tone · length (reason)`} {
 		if !strings.Contains(sys, want) {
 			t.Errorf("system prompt lacks %q:\n%s", want, sys)
 		}

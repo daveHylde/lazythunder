@@ -56,6 +56,7 @@ var tools = []map[string]any{
 		"to":         str, "cc": str, "subject": str,
 		"from": map[string]any{"type": "string", "description": "identity email to send from (new emails)"},
 		"body": str,
+		"note": map[string]any{"type": "string", "description": "tone · length (reason) used, e.g. \"friendly · medium (sender long, bias short)\""},
 	}, "kind", "body"),
 }
 
@@ -73,6 +74,7 @@ type args struct {
 	MessageID  int    `json:"message_id"`
 	To         string `json:"to"`
 	Cc         string `json:"cc"`
+	Note       string `json:"note"`
 	Subject    string `json:"subject"`
 	Body       string `json:"body"`
 }
@@ -177,7 +179,7 @@ func (a *Agent) dispatch(ctx context.Context, name string, p args, h Hooks) (str
 		if k != tb.NewMail && p.MessageID == 0 {
 			return "", fmt.Errorf("message_id is required for %s", p.Kind)
 		}
-		h.Propose(tb.Draft{Kind: k, ReplyTo: p.MessageID, From: p.From, To: p.To, Cc: p.Cc, Subject: p.Subject, Body: p.Body})
+		h.Propose(tb.Draft{Kind: k, ReplyTo: p.MessageID, From: p.From, To: p.To, Cc: p.Cc, Subject: p.Subject, Body: p.Body}, p.Note)
 		return "draft handed to the user for review; do not propose it again", nil
 	}
 	return "", fmt.Errorf("unknown tool %q", name)

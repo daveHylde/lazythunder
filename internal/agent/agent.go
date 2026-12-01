@@ -34,7 +34,7 @@ type ToolCall struct {
 // Hooks connect the agent to the UI. Confirm and Propose may block.
 type Hooks struct {
 	Confirm func(action string) bool // ask the user before a mutating action
-	Propose func(tb.Draft)           // hand a draft to the user's compose flow
+	Propose func(tb.Draft, string)   // hand a draft and its style note to the user's compose flow
 	Status  func(string)             // progress state, e.g. "thinking…"
 	Step    func(string)             // optional: a round of tool calls, e.g. "reading 3 messages"
 	Found   func([]tb.Message)       // optional: messages a tool returned (search, list, thread, read)
@@ -121,7 +121,7 @@ Current view: %s
 
 Use tools to look things up; never invent message contents or ids. Message ids are integers.
 Mutating tools (mark, move, archive, delete) ask the user for confirmation; if declined, accept it.
-To write an email or reply, call propose_draft: the user reviews and edits it before anything is saved or sent.
+To write an email or reply, call propose_draft: the user reviews and edits it before anything is saved or sent. Give it a "note" starting with tone · length (reason), e.g. "friendly · medium (sender long, bias short)".
 Before writing a reply, read the message (and its thread if it is part of one) so the reply fits.
 Follow the reply guide below exactly when writing any email, in the tone and length bias and with the signoff of the identity it is sent from (propose_draft's "from"). A reply or forward is sent from the identity Thunderbird picks: the one the message was addressed to, else the account's first identity.
 Answer briefly and plainly; plain text, no markdown tables.
