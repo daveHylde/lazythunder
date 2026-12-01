@@ -47,7 +47,7 @@ type Agent struct {
 	TB         *tb.Client
 	History    []Msg
 	HTTP       *http.Client
-	accounts   string // identity list for the system prompt, loaded once
+	accounts   []tb.Account // for the identity list in the system prompt, loaded once
 }
 
 func New(c *tb.Client) *Agent {
@@ -115,7 +115,7 @@ func (a *Agent) post(ctx context.Context, req map[string]any) (Msg, error) {
 func (a *Agent) Reset() { a.History = nil }
 
 const systemPrompt = `You are the mail assistant inside lazythunder, a terminal client for the user's Thunderbird.
-Today is %s. The user's accounts and identities:
+Today is %s. The user's accounts and identities, each with its tone:
 %s
 Current view: %s
 
@@ -123,7 +123,7 @@ Use tools to look things up; never invent message contents or ids. Message ids a
 Mutating tools (mark, move, archive, delete) ask the user for confirmation; if declined, accept it.
 To write an email or reply, call propose_draft: the user reviews and edits it before anything is saved or sent.
 Before writing a reply, read the message (and its thread if it is part of one) so the reply fits.
-Follow the reply guide below exactly when writing any email.
+Follow the reply guide below exactly when writing any email, in the tone of the identity it is sent from (propose_draft's "from"). A reply or forward is sent from the identity Thunderbird picks: the one the message was addressed to, else the account's first identity.
 Answer briefly and plainly; plain text, no markdown tables.
 
 Reply guide:
@@ -132,21 +132,29 @@ Reply guide:
 // Ask runs one user turn to completion and returns the assistant's final text.
 // viewCtx describes what the user is looking at (folder, selected message).
 func (a *Agent) Ask(ctx context.Context, user, viewCtx string, h Hooks) (string, error) {
-	if a.accounts == "" {
+	if a.accounts == nil {
 		accts, err := a.TB.Accounts(ctx)
 		if err != nil {
 			return "", err
 		}
-		var b strings.Builder
-		for _, ac := range accts {
-			for _, id := range ac.Identities {
-				fmt.Fprintf(&b, "- account %s: %s <%s> (identity %s)\n", ac.ID, id.Name, id.Email, id.ID)
+		a.accounts = accts
+	}
+	// The system prompt is rebuilt each turn so the view context and styles stay current.
+	g := LoadGuide()
+	var ids, guide strings.Builder
+	guide.WriteString(g["general"])
+	used := map[string]bool{}
+	for _, ac := range a.accounts {
+		for _, id := range ac.Identities {
+			s := StyleFor(id.Email)
+			fmt.Fprintf(&ids, "- account %s: %s <%s> (identity %s, tone %s)\n", ac.ID, id.Name, id.Email, id.ID, s.Tone)
+			if !used[s.Tone] {
+				used[s.Tone] = true
+				guide.WriteString("\n\n" + g.tone(s.Tone))
 			}
 		}
-		a.accounts = b.String()
 	}
-	// The system prompt is rebuilt each turn so the view context stays current.
-	sys := Msg{Role: "system", Content: fmt.Sprintf(systemPrompt, time.Now().Format("Monday 2006-01-02 15:04"), a.accounts, viewCtx, ReplyGuide())}
+	sys := Msg{Role: "system", Content: fmt.Sprintf(systemPrompt, time.Now().Format("Monday 2006-01-02 15:04"), ids.String(), viewCtx, guide.String())}
 	if len(a.History) == 0 {
 		a.History = []Msg{sys}
 	}

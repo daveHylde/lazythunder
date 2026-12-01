@@ -1,50 +1,94 @@
 package agent
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
+// guideSections are the reply guide's named sections in file order, each with
+// its built-in default. A section in the user's reply-guide.md replaces the
+// default; a section missing from it keeps the default.
+var guideSections = []struct{ name, text string }{
+	{"general", `Language: write in the language of the email you reply to (or of the user's instruction for a new email); the greeting and closing too.
+No fluff, no filler, no repeating the question back.
+Do not invent facts, dates, prices or promises the user did not give; if something is missing, leave a clear [placeholder].
+Never add a subject line or quoted text.
+End with the closing phrase and my first name, from the identity the email is sent from.`},
+	{"tone formal", `Greeting "Dear Ms./Mr. <last name>,", closing "Kind regards,".
+Full sentences, no contractions, no emoji; the polite form (Sie/vous) where the language has one.`},
+	{"tone neutral", `Greeting "Hello <first name>,", closing "Best regards,".
+Polite, plain and to the point.`},
+	{"tone casual", `Greeting "Hi <first name>,", closing "Best,".
+Relaxed; contractions are fine; short sentences.`},
+	{"tone friendly", `Greeting "Hi <first name>!", closing "Cheers," or "Warm wishes,".
+Warm, with a personal touch; light enthusiasm is fine; no emoji.`},
+}
+
+// Guide is the reply guide: section name → text, the user's or the default.
+type Guide map[string]string
+
 // defaultReplyGuide is written to ~/.config/lazythunder/reply-guide.md on
-// first use; the user edits that file to change how replies are written.
-const defaultReplyGuide = `# How the assistant writes replies
+// first use; the user edits that file to change how emails are written.
+func defaultReplyGuide() string {
+	var b strings.Builder
+	b.WriteString(`# How the assistant writes emails
 # (lines starting with # are ignored; edit freely)
-
-Language: reply in the language of the email.
-Tone: polite, friendly and to the point. No fluff, no filler, no repeating the question back.
-Length: as short as the content allows; usually 2-5 sentences. One short paragraph per point.
-Do not invent facts, dates, prices or promises the user did not give; if something is missing,
-leave a clear [placeholder].
-Never add a subject line, quoted text or signature blocks beyond the template below.
-
-Template (greeting and sign-off in the reply's language):
-Hi <first name>,
-
-<reply>
-
-Best regards,
-<my first name, from the identity the reply is sent from>
-`
-
-// ReplyGuide returns the user's reply guide, creating the default file if missing.
-func ReplyGuide() string {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return stripComments(defaultReplyGuide)
+# Each [section] has a built-in default: delete a section to use it.
+# Text above the first [section] is ignored.
+`)
+	for _, s := range guideSections {
+		fmt.Fprintf(&b, "\n[%s]\n%s\n", s.name, s.text)
 	}
-	path := filepath.Join(dir, "lazythunder", "reply-guide.md")
+	return b.String()
+}
+
+var sectionHeader = regexp.MustCompile(`^\[\s*([a-zA-Z]+(?:\s+[a-zA-Z]+)*)\s*\]$`)
+
+// LoadGuide returns the reply guide, creating the default file if missing.
+func LoadGuide() Guide {
+	g := Guide{}
+	for _, s := range guideSections {
+		g[s.name] = s.text
+	}
+	path, err := configPath("reply-guide.md")
+	if err != nil {
+		return g
+	}
 	b, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		if os.MkdirAll(filepath.Dir(path), 0o755) == nil {
-			os.WriteFile(path, []byte(defaultReplyGuide), 0o644)
+			os.WriteFile(path, []byte(defaultReplyGuide()), 0o644)
 		}
-		return stripComments(defaultReplyGuide)
+		return g
 	}
-	if err != nil {
-		return stripComments(defaultReplyGuide)
+	name, text := "", map[string][]string{}
+	for _, l := range strings.Split(string(b), "\n") {
+		if m := sectionHeader.FindStringSubmatch(strings.TrimSpace(l)); m != nil {
+			name = strings.ToLower(strings.Join(strings.Fields(m[1]), " "))
+		} else if name != "" {
+			text[name] = append(text[name], l)
+		}
 	}
-	return stripComments(string(b))
+	for n, lines := range text {
+		if s := stripComments(strings.Join(lines, "\n")); s != "" {
+			g[n] = s
+		}
+	}
+	return g
+}
+
+// styleGuide is the part of the prompt that says how to write an email sent
+// with writing style s: the general rules, then the tone.
+func (g Guide) styleGuide(s Style) string {
+	return g["general"] + "\n\n" + g.tone(s.Tone)
+}
+
+// tone is tone t's section, labelled for the prompt.
+func (g Guide) tone(t string) string {
+	return fmt.Sprintf("Tone %s:\n%s", t, g["tone "+t])
 }
 
 func stripComments(s string) string {

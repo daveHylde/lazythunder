@@ -1283,7 +1283,8 @@ func (m Model) keyMessageActions(s string, passthrough tea.Cmd) (tea.Model, tea.
 		return m.openMovePicker(acct)
 	case "r", "R", "f":
 		kind := map[string]tb.DraftKind{"r": tb.Reply, "R": tb.ReplyAll, "f": tb.Forward}[s]
-		return m.startCompose(tb.Draft{Kind: kind, ReplyTo: x.ID})
+		// From only tells the agent whose tone to write in: Thunderbird picks the sender
+		return m.startCompose(tb.Draft{Kind: kind, ReplyTo: x.ID, From: m.defaultIdentity()})
 	case "o":
 		if m.full == nil || m.full.ID != x.ID {
 			m.status = "open the message first"

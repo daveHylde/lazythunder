@@ -23,13 +23,13 @@ If the draft is empty, write the email from the instruction: it is the gist of w
 Otherwise carry the instruction out fully: if it asks for shorter, cut words; for more polite, soften the wording; for another language, translate; for different content, change what is said.
 A style instruction ("more formal", "warmer", "shorter") always changes the wording: never return the draft unchanged; if it truly cannot change, say why in the note.
 Keep what the instruction does not touch: the facts, numbers, names, [placeholders], greeting and sign-off style.
-The guide's template shows the shape only: never output its <angle-bracket> markers; use the names already in the draft.
+The guide's <angle-bracket> markers stand for names: never output them; use the names already in the draft.
 Do not invent facts, dates, prices or promises; leave a clear [placeholder] for anything missing.
 Return the whole new body in "lines", one string per line and "" for a blank line between paragraphs, without quoted text from the original email. Keep the subject unless the instruction is about it.
 Keep to and cc unless the instruction changes the recipients.
 changes: first list the concrete edits you will make (e.g. "Hei Kari → Kjære Kari", "add a sentence thanking her for the invitation"); then write lines that make exactly those edits.
 note: what you did in at most 10 words, e.g. "draft written" or "translated to English, cut 2 sentences".
-The user's reply guide below sets the defaults for a first draft; an instruction always overrides it (a "warmer, longer" or "more formal" request wins over the guide's length and tone).
+The user's reply guide below sets the defaults for a first draft, in the tone of the identity the email is sent from; an instruction always overrides it (a "warmer, longer" or "more formal" request wins over the guide's length and tone).
 Reply guide:
 `
 
@@ -84,7 +84,7 @@ func (a *Agent) ReviseDraft(ctx context.Context, d tb.Draft, original string, hi
 		fmt.Fprintf(&user, "Instruction: %s\n\nDraft body:\n<<<\n%s\n>>>\n\nRewrite the draft so it follows the instruction: %s", instruction, body, instruction)
 	}
 	var r Revision
-	err := a.structured(ctx, "draft", revisePrompt+ReplyGuide(), user.String(), reviseSchema, 500+len(body), &r)
+	err := a.structured(ctx, "draft", revisePrompt+LoadGuide().styleGuide(StyleFor(d.From)), user.String(), reviseSchema, 500+len(body), &r)
 	r.Subject, r.To, r.Cc = noThoughts(r.Subject), noThoughts(r.To), noThoughts(r.Cc)
 	// Lines, not one string: asked for "\n" inside a JSON string, the local model
 	// wrote "\fredag" for a new paragraph (a form feed eating the F).

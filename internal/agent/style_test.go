@@ -1,0 +1,150 @@
+package agent
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/daveHylde/lazythunder/internal/tb"
+)
+
+// configDir points the user config dir at a temp dir holding the given
+// lazythunder files (name → content) and returns the lazythunder dir.
+func configDir(t *testing.T, files map[string]string) string {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("HOME", dir)
+	lt := filepath.Join(dir, "lazythunder")
+	os.MkdirAll(lt, 0o755)
+	for name, s := range files {
+		if err := os.WriteFile(filepath.Join(lt, name), []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return lt
+}
+
+// reviseSystem runs ReviseDraft for d and returns the system prompt sent to the LLM.
+func reviseSystem(t *testing.T, d tb.Draft) string {
+	t.Helper()
+	srv, reqs := llm(t, func(int) string {
+		return choice(`{"content":"{\"subject\":\"\",\"to\":\"\",\"cc\":\"\",\"lines\":[\"Hi\"],\"note\":\"ok\"}"}`)
+	})
+	a := &Agent{URL: srv.URL, HTTP: srv.Client()}
+	if _, err := a.ReviseDraft(context.Background(), d, "", nil, "say hi"); err != nil {
+		t.Fatal(err)
+	}
+	return reqs()[0]["messages"].([]any)[0].(map[string]any)["content"].(string)
+}
+
+const (
+	formalWords   = "Dear Ms./Mr. <last name>,"
+	friendlyWords = "Hi <first name>!"
+)
+
+func TestReviseDraftUsesTheSendingIdentitysTone(t *testing.T) {
+	configDir(t, map[string]string{"identities.json": `{"Work@Example.com": {"tone": "formal", "length": "short", "color": "red"}}`})
+	sys := reviseSystem(t, tb.Draft{Kind: tb.NewMail, From: "work@example.COM"})
+	if !strings.Contains(sys, formalWords) || strings.Contains(sys, friendlyWords) {
+		t.Fatalf("want the formal tone only:\n%s", sys)
+	}
+	if !strings.Contains(sys, "Language:") || !strings.Contains(sys, "[placeholder]") {
+		t.Errorf("general rules missing:\n%s", sys)
+	}
+}
+
+func TestReplyGuideSectionsOverrideDefaults(t *testing.T) {
+	lt := configDir(t, nil)
+	sys := reviseSystem(t, tb.Draft{Kind: tb.NewMail})
+	b, err := os.ReadFile(filepath.Join(lt, "reply-guide.md"))
+	if err != nil || !strings.Contains(string(b), "[tone formal]\nGreeting \""+formalWords) || !strings.Contains(string(b), "[general]") {
+		t.Fatalf("default guide not written on first use: %v\n%s", err, b)
+	}
+	if strings.Contains(sys, "# How") || !strings.Contains(sys, "Language:") {
+		t.Fatalf("default guide in the prompt, comments stripped:\n%s", sys)
+	}
+
+	// an old guide: its global Tone line is no longer style; [tone friendly] is overridden
+	os.WriteFile(filepath.Join(lt, "reply-guide.md"), []byte("Tone: grumpy and terse.\n\n[ Tone  Friendly ]\n# my notes\nYo <first name>, sign off with Peace.\n\n[tone formal]\n"), 0o644)
+	sys = reviseSystem(t, tb.Draft{Kind: tb.NewMail})
+	if !strings.Contains(sys, "Yo <first name>, sign off with Peace.") || strings.Contains(sys, friendlyWords) || strings.Contains(sys, "# my notes") {
+		t.Errorf("user's friendly section must replace the default:\n%s", sys)
+	}
+	if strings.Contains(sys, "grumpy") || !strings.Contains(sys, "[placeholder]") {
+		t.Errorf("text outside sections is ignored; missing general falls back to the default:\n%s", sys)
+	}
+
+	configDir(t, map[string]string{"identities.json": `{"me@x.no": {"tone": "formal"}}`,
+		"reply-guide.md": "[tone formal]\n\n# empty: keeps the default\n"})
+	if sys := reviseSystem(t, tb.Draft{Kind: tb.NewMail, From: "me@x.no"}); !strings.Contains(sys, formalWords) {
+		t.Errorf("an empty section keeps the default:\n%s", sys)
+	}
+}
+
+func TestAskTellsEachIdentitysTone(t *testing.T) {
+	configDir(t, map[string]string{"identities.json": `{"WORK@x.no": {"tone": "formal"}}`})
+	srv, seen := fakeLLM(t,
+		`{"content":"","tool_calls":[{"id":"1","type":"function","function":{"name":"propose_draft","arguments":"{\"kind\":\"new\",\"from\":\"work@x.no\",\"to\":\"b@y.no\",\"body\":\"Dear Mr. B,\"}"}}]}`,
+		`{"content":"Drafted."}`)
+	a := &Agent{URL: srv.URL, HTTP: srv.Client(), accounts: []tb.Account{{ID: "account1", Identities: []tb.Identity{
+		{ID: "id1", Email: "work@x.no", Name: "Dave Work"}, {ID: "id2", Email: "home@x.no", Name: "Dave"}}}}}
+	var proposed tb.Draft
+	if _, err := a.Ask(context.Background(), "write to b formally", "inbox", Hooks{Propose: func(d tb.Draft) { proposed = d }, Status: func(string) {}}); err != nil {
+		t.Fatal(err)
+	}
+	if proposed.From != "work@x.no" {
+		t.Fatalf("proposed %+v", proposed)
+	}
+	sys := (*seen)[0][0].Content
+	for _, want := range []string{"Dave Work <work@x.no> (identity id1, tone formal)", "Dave <home@x.no> (identity id2, tone friendly)",
+		formalWords, friendlyWords, "[placeholder]"} {
+		if !strings.Contains(sys, want) {
+			t.Errorf("system prompt lacks %q:\n%s", want, sys)
+		}
+	}
+	if strings.Contains(sys, `"Hi <first name>,"`) {
+		t.Errorf("a tone no identity uses (casual) is not needed:\n%s", sys)
+	}
+}
+
+func TestSaveStyle(t *testing.T) {
+	lt := configDir(t, map[string]string{"identities.json": `{"Me@X.no": {"tone": "casual"}, "other@x.no": {"tone": "neutral", "length": "long"}}`})
+	if err := SaveStyle("me@x.no", Style{Tone: "formal", Length: "short"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := StyleFor("ME@x.no"); got != (Style{"formal", "short"}) {
+		t.Errorf("saved style read back as %+v", got)
+	}
+	if got := StyleFor("other@x.no"); got != (Style{"neutral", "long"}) {
+		t.Errorf("other identity %+v", got)
+	}
+	if b, _ := os.ReadFile(filepath.Join(lt, "identities.json")); strings.Contains(string(b), "Me@X.no") {
+		t.Errorf("the old entry in another case must be replaced:\n%s", b)
+	}
+	configDir(t, nil)
+	if err := SaveStyle("new@x.no", Style{Tone: "neutral", Length: "medium"}); err != nil || StyleFor("new@x.no").Tone != "neutral" {
+		t.Errorf("save without a file: %v", err)
+	}
+}
+
+func TestReviseDraftDefaultsToFriendly(t *testing.T) {
+	for name, file := range map[string]string{
+		"no file":       "",
+		"other entry":   `{"home@example.com": {"tone": "formal"}}`,
+		"invalid tone":  `{"me@example.com": {"tone": "grumpy"}}`,
+		"broken json":   `{"me@example.com": {"tone": "formal"`,
+		"tone not text": `{"me@example.com": {"tone": 3}}`,
+	} {
+		files := map[string]string{}
+		if file != "" {
+			files["identities.json"] = file
+		}
+		configDir(t, files)
+		sys := reviseSystem(t, tb.Draft{Kind: tb.NewMail, From: "me@example.com"})
+		if !strings.Contains(sys, friendlyWords) || strings.Contains(sys, formalWords) {
+			t.Errorf("%s: want the friendly tone:\n%s", name, sys)
+		}
+	}
+}

@@ -29,12 +29,13 @@ func fakeLLM(t *testing.T, replies ...string) (*httptest.Server, *[][]Msg) {
 }
 
 func TestAskDeclinedActionAndDraft(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir()) // the default reply guide and styles
 	srv, seen := fakeLLM(t,
 		`{"content":"","tool_calls":[
 			{"id":"1","type":"function","function":{"name":"delete","arguments":"{\"ids\":[5]}"}},
 			{"id":"2","type":"function","function":{"name":"propose_draft","arguments":"{\"kind\":\"reply\",\"message_id\":5,\"body\":\"Takk!\"}"}}]}`,
 		`{"content":"Done."}`)
-	a := &Agent{URL: srv.URL, Model: "m", TB: &tb.Client{Socket: filepath.Join(t.TempDir(), "none.sock")}, HTTP: srv.Client(), accounts: "- test\n"}
+	a := &Agent{URL: srv.URL, Model: "m", TB: &tb.Client{Socket: filepath.Join(t.TempDir(), "none.sock")}, HTTP: srv.Client(), accounts: []tb.Account{{ID: "test"}}}
 
 	var asked string
 	var proposed tb.Draft

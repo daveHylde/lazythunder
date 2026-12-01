@@ -187,7 +187,8 @@ Everything is set with environment variables.
 
 | File | |
 |---|---|
-| `~/.config/lazythunder/reply-guide.md` | how AI replies are written: language, tone, length, greeting and sign-off. Created on first use; edit it to taste. |
+| `~/.config/lazythunder/reply-guide.md` | how AI emails are written, in `[sections]`: `[general]` rules and one `[tone …]` per tone (formal, neutral, casual, friendly). Created on first use; edit it to taste. A section you delete uses its built-in default. |
+| `~/.config/lazythunder/identities.json` | each identity's writing style, e.g. `{"me@work.no": {"tone": "formal", "length": "short"}}`. Missing or invalid: friendly, medium. |
 | `~/.local/share/lazythunder/lazythunder.db` | summaries, category tags, reply status and unsubscribe methods (SQLite, shared with the daemon) |
 | `~/.config/lazythunder/env` | environment for the background daemon (see below) |
 | `~/.cache/lazythunder/` | image cache |

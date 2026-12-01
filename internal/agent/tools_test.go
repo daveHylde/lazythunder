@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -369,7 +368,7 @@ func TestAskReadsThroughHubAndKeepsHistory(t *testing.T) {
 	}
 	msgs := r[1]["messages"].([]any)
 	sys := msgs[0].(map[string]any)["content"].(string)
-	if !strings.Contains(sys, "account acc1: Me <me@x.no> (identity id1)") || !strings.Contains(sys, "Current view: Inbox") {
+	if !strings.Contains(sys, "account acc1: Me <me@x.no> (identity id1, tone friendly)") || !strings.Contains(sys, "Current view: Inbox") {
 		t.Errorf("system prompt: %s", sys)
 	}
 	tool := msgs[len(msgs)-1].(map[string]any)
@@ -397,7 +396,7 @@ func TestAskGivesUpAfterTenToolRounds(t *testing.T) {
 	srv, reqs := llm(t, func(int) string {
 		return choice(`{"content":"","tool_calls":[{"id":"x","type":"function","function":{"name":"nope","arguments":"{}"}}]}`)
 	})
-	a := &Agent{URL: srv.URL, HTTP: srv.Client(), accounts: "-\n"}
+	a := &Agent{URL: srv.URL, HTTP: srv.Client(), accounts: []tb.Account{}}
 	_, err := a.Ask(context.Background(), "loop", "", Hooks{Status: func(string) {}})
 	if err == nil || !strings.Contains(err.Error(), "gave up") || len(reqs()) != 10 {
 		t.Fatalf("err %v after %d requests", err, len(reqs()))
@@ -419,7 +418,7 @@ func TestProviderErrorsSurface(t *testing.T) {
 		`<html>bad gateway</html>`: "AI: 200 OK",
 	} {
 		srv, _ := llm(t, func(int) string { return body })
-		a := &Agent{URL: srv.URL, HTTP: srv.Client(), accounts: "-\n"}
+		a := &Agent{URL: srv.URL, HTTP: srv.Client(), accounts: []tb.Account{}}
 		t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 		_, err := a.Ask(context.Background(), "hi", "", Hooks{Status: func(string) {}})
 		if err == nil || !strings.Contains(err.Error(), want) {
@@ -485,26 +484,6 @@ func TestUnsubscribeStepDecodes(t *testing.T) {
 	}
 }
 
-func TestReplyGuideFile(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("HOME", dir)
-	got := ReplyGuide()
-	if strings.Contains(got, "# How") || !strings.Contains(got, "Best regards") {
-		t.Fatalf("default guide %q", got)
-	}
-	path := filepath.Join(dir, "lazythunder", "reply-guide.md")
-	if b, err := os.ReadFile(path); err != nil || !strings.Contains(string(b), "# How the assistant") {
-		t.Fatalf("default not written to %s: %v", path, err)
-	}
-	if err := os.WriteFile(path, []byte("# my notes\nSign as Dave.\n  # indented comment\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if got := ReplyGuide(); got != "Sign as Dave." {
-		t.Fatalf("edited guide %q", got)
-	}
-}
-
 func TestSummarizeKeepsOnlyCodesInTheEmail(t *testing.T) {
 	srv, _ := llm(t, func(int) string {
 		return choice(`{"content":"{\"summary\":\"Login code\",\"actions\":[` +
@@ -540,7 +519,7 @@ func TestReviseDraft(t *testing.T) {
 	}
 	msgs := reqs()[0]["messages"].([]any)
 	system, user := msgs[0].(map[string]any)["content"].(string), msgs[1].(map[string]any)["content"].(string)
-	if !strings.Contains(system, "Language: reply in the language") {
+	if !strings.Contains(system, "Language: write in the language") {
 		t.Error("reply guide not in the prompt")
 	}
 	for _, want := range []string{"Black Friday!", "Lang tekst.", "Instruction: kortere", "- ja takk, fredag\n- mer formell\n"} {

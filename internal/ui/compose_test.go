@@ -72,6 +72,9 @@ func TestComposeReplyWritesAndRevises(t *testing.T) {
 	if cmd != nil || m.mode != mDraft || !m.compose.Focused() || m.draft.Kind != tb.Reply || m.version() != 0 {
 		t.Fatalf("r: cmd %v mode %d focused %v draft %+v", cmd != nil, m.mode, m.compose.Focused(), m.draft)
 	}
+	if m.draft.From != "me@work.no" {
+		t.Errorf("reply from %q: want the identity of the message's account, whose tone the agent writes in", m.draft.From)
+	}
 	if v := screen(m); !strings.Contains(v, "nothing written yet") || !strings.Contains(v, "esc close") {
 		t.Fatalf("empty compose screen:\n%s", v)
 	}
