@@ -5,6 +5,7 @@ package tb
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -929,6 +930,63 @@ func OtherUsers() bool {
 	return found
 }
 
+// settledWindowedPIDs lists the windowed Thunderbirds on the default profile
+// that are past startup, so an add-on that doesn't answer them means they are
+// hung. Younger ones may still be connecting (Ensure waits 60s for them), or
+// be the window another OpenWindow just started.
+func settledWindowedPIDs() (pids []int) {
+	up, err := uptime()
+	if err != nil {
+		return nil
+	}
+	userProcs(func(pid int, args []string) {
+		if start, err := startTime(pid); err == nil && restartable(args, up-start) {
+			pids = append(pids, pid)
+		}
+	})
+	return
+}
+
+// restartable reports whether a process with args, running for age, is a
+// settled windowed Thunderbird on the default profile.
+func restartable(args []string, age time.Duration) bool {
+	if filepath.Base(args[0]) != "thunderbird" || age < 90*time.Second {
+		return false
+	}
+	for _, a := range args[1:] {
+		switch strings.ToLower(strings.TrimLeft(a, "-")) {
+		case "headless", "contentproc", "p", "profile", "profilemanager":
+			return false // another profile has no add-on to answer
+		}
+	}
+	return true
+}
+
+// uptime is the time since boot.
+func uptime() (time.Duration, error) {
+	b, err := os.ReadFile("/proc/uptime")
+	if err != nil {
+		return 0, err
+	}
+	f, err := strconv.ParseFloat(strings.Fields(string(b))[0], 64)
+	return time.Duration(f * float64(time.Second)), err
+}
+
+// startTime is when pid started, as time since boot.
+func startTime(pid int) (time.Duration, error) {
+	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	if err != nil {
+		return 0, err
+	}
+	// after the parenthesized command: field 3 (state) onward; starttime is field 22
+	f := strings.Fields(string(b[bytes.LastIndexByte(b, ')')+1:]))
+	if len(f) < 20 {
+		return 0, errors.New("short /proc stat")
+	}
+	ticks, err := strconv.ParseInt(f[19], 10, 64)
+	return time.Duration(ticks) * time.Second / 100, err // USER_HZ is 100 on Linux
+}
+
 // HeadlessPIDs lists our user's Thunderbird main processes started with --headless.
 func HeadlessPIDs() []int { h, _ := thunderbirdPIDs(); return h }
 
@@ -938,14 +996,20 @@ func WindowedPIDs() []int { _, w := thunderbirdPIDs(); return w }
 // StopHeadless stops every headless Thunderbird (SIGTERM, SIGKILL after 20s)
 // and waits until they are gone.
 func StopHeadless(ctx context.Context, progress func(string)) error {
-	pids := HeadlessPIDs()
+	return stop(ctx, progress, "stopping the headless Thunderbird", HeadlessPIDs)
+}
+
+// stop stops the processes list returns (SIGTERM, SIGKILL after 20s) and
+// waits until they are gone.
+func stop(ctx context.Context, progress func(string), what string, list func() []int) error {
+	pids := list()
 	if len(pids) > 0 {
-		progress("stopping the headless Thunderbird")
+		progress(what)
 	}
 	for _, pid := range pids {
 		syscall.Kill(pid, syscall.SIGTERM)
 	}
-	for deadline := time.Now().Add(20 * time.Second); len(pids) > 0; pids = HeadlessPIDs() {
+	for deadline := time.Now().Add(20 * time.Second); len(pids) > 0; pids = list() {
 		if time.Now().After(deadline) {
 			for _, pid := range pids { // it holds the profile lock
 				syscall.Kill(pid, syscall.SIGKILL)
@@ -963,7 +1027,8 @@ func StopHeadless(ctx context.Context, progress func(string)) error {
 
 // OpenWindow replaces a headless Thunderbird (which holds the profile, so the
 // normal launcher shows nothing) with a windowed one, then waits for the
-// add-on to reconnect. With no headless instance it just asks Thunderbird for a window.
+// add-on to reconnect. A windowed Thunderbird whose add-on doesn't answer is
+// restarted; a working one is just asked for a window.
 func (c *Client) OpenWindow(ctx context.Context, progress func(string)) error {
 	if err := os.MkdirAll(filepath.Dir(handoffFile()), 0o755); err != nil {
 		return err
@@ -974,6 +1039,19 @@ func (c *Client) OpenWindow(ctx context.Context, progress func(string)) error {
 	defer os.Remove(handoffFile())
 	if err := StopHeadless(ctx, progress); err != nil { // the window can't open while it holds the profile
 		return err
+	}
+	if len(settledWindowedPIDs()) > 0 {
+		hctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		err := c.Health(hctx)
+		cancel()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil { // hung, or the add-on is gone: only a restart helps
+			if err := stop(ctx, progress, "restarting the unresponsive Thunderbird", settledWindowedPIDs); err != nil {
+				return err
+			}
+		}
 	}
 	progress("opening Thunderbird")
 	if err := spawn("thunderbird"); err != nil {

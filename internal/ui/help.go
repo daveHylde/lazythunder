@@ -37,7 +37,7 @@ var helpSections = []helpSection{
 		{"v", "sidebar (to do, links, attachments)"},
 		{"/", "search sender + subject (all time) and text (90 days)"},
 		{"F5", "refresh"},
-		{"T", "open the Thunderbird window (replaces the headless one)"},
+		{"T", "open the Thunderbird window (replaces the headless one, restarts a hung one)"},
 	}},
 	{"Message", [][2]string{
 		{"r R", "reply / reply all"},

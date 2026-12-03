@@ -17,16 +17,19 @@ func TestStartupNotConnected(t *testing.T) {
 	m := testModel(t, nil)
 	m.ready = false
 	m, _ = update(m, readyMsg{err: errors.New("hub down")})
-	if m.ready || m.status != "not connected (F5 to retry, q to quit)" {
+	if m.ready || m.status != "not connected (F5 to retry, T to open Thunderbird, q to quit)" {
 		t.Fatalf("ready=%v status=%q", m.ready, m.status)
 	}
-	if got := statusLine(m); !strings.Contains(got, "hub down") || !strings.Contains(got, "F5 retry · q quit") {
+	if got := statusLine(m); !strings.Contains(got, "hub down") || !strings.Contains(got, "F5 retry · T Thunderbird · q quit") {
 		t.Fatalf("status line %q", got)
 	}
 	for _, s := range []string{"j", "/", "a", "?"} { // nothing works before Thunderbird answers
 		if m2, cmd := pressCmd(t, m, s); cmd != nil || m2.mode != mNormal {
 			t.Errorf("%q acted while not connected", s)
 		}
+	}
+	if m2, cmd := pressCmd(t, m, "T"); cmd == nil || m2.status != "opening Thunderbird…" || m2.err != "" {
+		t.Errorf("T does not open Thunderbird while not connected: status=%q", m2.status)
 	}
 	for _, s := range []string{"q", "ctrl+c"} {
 		if _, cmd := pressCmd(t, m, s); cmd == nil || !reflect.DeepEqual(run(t, cmd), tea.QuitMsg{}) {
@@ -41,6 +44,11 @@ func TestStartupConnected(t *testing.T) {
 	m, cmd := update(m, readyMsg{})
 	if !m.ready || m.status != "connected" || cmd == nil {
 		t.Fatalf("ready=%v status=%q cmd=%v", m.ready, m.status, cmd != nil)
+	}
+	for _, msg := range []readyMsg{{}, {err: errors.New("late")}} { // T raced F5: the second connect changes nothing
+		if m2, cmd := update(m, msg); cmd != nil || !m2.ready || m2.status != "connected" {
+			t.Errorf("second %+v: ready=%v status=%q cmd=%v", msg, m2.ready, m2.status, cmd != nil)
+		}
 	}
 }
 

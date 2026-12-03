@@ -250,7 +250,8 @@ them.
 
 A headless Thunderbird holds your profile, so the normal Thunderbird launcher opens nothing
 while it runs. Press `T` in lazythunder, or run `lazythunder open-thunderbird`, to swap it for
-the windowed Thunderbird; lazythunder keeps working with the window. Failed summaries are retried up to 3 times, 15 minutes apart. It only processes mail that arrives after it first looks at a
+the windowed Thunderbird; lazythunder keeps working with the window. `T` works before lazythunder
+connects too, and restarts a windowed Thunderbird whose add-on doesn't answer. Failed summaries are retried up to 3 times, 15 minutes apart. It only processes mail that arrives after it first looks at a
 folder; older mail is summarized when you rest on it. Everything is stored in
 `~/.local/share/lazythunder/lazythunder.db`. The old summary cache
 (`~/.cache/lazythunder/summaries-v2.json`) is imported on first start and then removed; a

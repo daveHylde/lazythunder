@@ -479,7 +479,7 @@ func (m Model) viewBottom() string {
 	var hint string
 	switch {
 	case !m.ready:
-		hint = "F5 retry · q quit"
+		hint = "F5 retry · T Thunderbird · q quit"
 	case m.mode == mPicker && m.picker != nil:
 		hint = m.pickerHelp()
 	case m.mode == mAttView:

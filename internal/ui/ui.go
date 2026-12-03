@@ -461,9 +461,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.status = string(msg)
 		return m, nil
 	case readyMsg:
+		if m.ready { // a second connect (T while F5 or startup ran) must not start another data-check loop
+			return m, nil
+		}
 		if msg.err != nil {
 			m.err = msg.err.Error()
-			m.status = "not connected (F5 to retry, q to quit)"
+			m.status = "not connected (F5 to retry, T to open Thunderbird, q to quit)"
 			return m, nil
 		}
 		m.ready, m.status, m.err = true, "connected", m.storeErr
@@ -1019,6 +1022,14 @@ func (m Model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case "f5":
 			m.err, m.status = "", "connecting to Thunderbird…"
 			return m, m.Init()
+		case "T": // also the way out when Thunderbird hangs
+			m.err, m.status = "", "opening Thunderbird…"
+			c, ctx := m.c, m.ctx
+			return m, func() tea.Msg {
+				err := c.OpenWindow(ctx, func(s string) { go prog.Send(statusMsg(s)) })
+				tbReady.Store(err == nil)
+				return readyMsg{err}
+			}
 		}
 		return m, nil
 	}
