@@ -338,8 +338,13 @@ func (c *Client) Download(ctx context.Context, id int, part, path string) error 
 }
 
 // writeAtomic writes b to a temp file beside path and renames it over path,
-// so a failed write never leaves a truncated file there.
+// so a failed write never leaves a truncated file there. Anything but a
+// regular file or nothing at path (a symlink, /dev/stdout, a pipe) is written
+// through instead.
 func writeAtomic(path string, b []byte) error {
+	if fi, err := os.Lstat(path); err == nil && !fi.Mode().IsRegular() {
+		return os.WriteFile(path, b, 0o600)
+	}
 	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
 	if err != nil {
 		return err

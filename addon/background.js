@@ -110,7 +110,7 @@ const OPS = {
     if (p.until) q.toDate = date(p.until, "until");
     if (p.unread) q.unread = true;
     if (!p.includeJunk) q.junk = false;
-    const { messages, hasMore } = await collect(api.messages.query(q), limit, keep);
+    const { messages, hasMore } = await collect(api.messages.query(q), limit, keep && { keep, maxScanned: MAX_FILTER_SCAN });
     return { messages, total: messages.length, hasMore };
   },
 
@@ -467,7 +467,8 @@ function formatMessage(msg) {
 function extractParts(part, result = { text: "", html: "", attachments: [] }) {
   if (!part) return result;
   const ct = (part.contentType || "").toLowerCase();
-  // A named or Content-Disposition: attachment part is an attachment even if it is text/*.
+  // A named or Content-Disposition: attachment part is an attachment even if it is text/*
+  // (except the first text/html part, below).
   // Receipts (Stripe, Link) may name an inline part only by filename= or name=.
   const name = part.name || headerParam(part.headers?.["content-disposition"], "filename") ||
     headerParam(part.headers?.["content-type"], "name");
@@ -475,10 +476,10 @@ function extractParts(part, result = { text: "", html: "", attachments: [] }) {
   const isAttachment = name || disposed;
   const att = () => ({ name: name || "unnamed", contentType: ct, partName: part.partName, size: part.size || 0,
     contentId: part.headers?.["content-id"]?.[0] || "" });
-  // Yet the first text/plain and text/html part is the body even when named (unless disposed as attachment).
-  const bodySlot = { "text/plain": "text", "text/html": "html" }[ct];
-  if (bodySlot && part.body && !disposed && !result[bodySlot]) {
-    result[bodySlot] = part.body;
+  // Yet the first text/html part is the body even when named (unless disposed as attachment):
+  // some senders name the HTML body itself.
+  if (ct === "text/html" && part.body && !disposed && !result.html) {
+    result.html = part.body;
     return result;
   }
   if (isAttachment && part.partName) {
@@ -554,16 +555,23 @@ function thunderbirdAuthor(from) {
   return !/[.@]/.test(from) || /^[^\s@<>]+@[^\s@<>]+$/.test(from) || /<[^\s@<>]+@[^\s@<>]+>\s*$/.test(from);
 }
 
+// Headers a filtered search reads before giving up with hasMore, so a rare sender
+// in a big mailbox returns before the client's call timeout.
+const MAX_FILTER_SCAN = 50000;
+
 /**
  * Walk a paged MessageList, keeping messages keep accepts (all by default);
- * stop at limit+1 matches (proving hasMore) and abort the list.
+ * stop at limit+1 matches (proving hasMore) or after maxScanned messages (hasMore
+ * too: the rest is unknown) and abort the list.
  */
-async function collect(firstPage, limit, keep = () => true) {
+async function collect(firstPage, limit, { keep = () => true, maxScanned = Infinity } = {}) {
   let page = await firstPage;
   const messages = [];
+  let scanned = 0;
   try {
     while (page) {
       for (const m of page.messages || []) {
+        if (scanned++ >= maxScanned) return { messages, hasMore: true };
         if (!keep(m)) continue;
         if (messages.length >= limit) return { messages, hasMore: true };
         messages.push(formatMessage(m));
@@ -736,7 +744,7 @@ function drain() {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { handle, changed, toBackendServer, fromBackendServer, formatMessage, extractParts, headerParam, headerBlock, buildThreadIds, normalizeSubject, setPort: (p) => { port = p; } };
+  module.exports = { handle, changed, toBackendServer, fromBackendServer, formatMessage, extractParts, headerParam, collect, headerBlock, buildThreadIds, normalizeSubject, setPort: (p) => { port = p; } };
 } else {
   listen();
   connect();

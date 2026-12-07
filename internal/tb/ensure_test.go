@@ -52,6 +52,22 @@ func TestDownloadLeavesNoPartialFile(t *testing.T) {
 	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 || fi.Size() != 4 {
 		t.Fatalf("stat %v %v, want 4 bytes, mode 0600", fi, err)
 	}
+	// a symlink is written through, not replaced
+	target := filepath.Join(t.TempDir(), "real.pdf")
+	link := filepath.Join(dir, "link.pdf")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Download(context.Background(), 5, "1.2", link); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(target); string(b) != "PDF!" {
+		t.Errorf("symlink target holds %q", b)
+	}
+	if fi, _ := os.Lstat(link); fi.Mode()&os.ModeSymlink == 0 {
+		t.Error("symlink was replaced")
+	}
+	os.Remove(link)
 	if err := c.Download(context.Background(), 5, "1.2", dir); err == nil {
 		t.Fatal("download onto a directory succeeded")
 	}

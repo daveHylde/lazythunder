@@ -172,18 +172,23 @@ test("extractParts lists inline and filename-only parts with their header name",
   ]);
 });
 
-test("extractParts keeps the first named text/plain and text/html part as body", () => {
+test("extractParts keeps the first named text/html part as body; named text/plain stays an attachment", () => {
   const p = bg.extractParts({ contentType: "multipart/mixed", parts: [
-    { contentType: "multipart/alternative", partName: "1.1", parts: [
-      { contentType: "text/plain", body: "t", partName: "1.1.1", headers: { "content-type": ['text/plain; name="body.txt"'] } },
-      { contentType: "text/html", body: "<b>h</b>", partName: "1.1.2", name: "filenamehtml" },
-    ] },
+    { contentType: "text/html", body: "<b>h</b>", partName: "1.1", name: "filenamehtml" },
     { contentType: "text/html", body: "<p>2</p>", partName: "1.2", name: "second.html" },
-    { contentType: "text/plain", body: "x", partName: "1.3", headers: { "content-disposition": ['attachment; filename="a.txt"'] } },
+    { contentType: "text/plain", body: "n", partName: "1.3", headers: { "content-disposition": ['inline; filename="notes.txt"'] } },
+    { contentType: "text/html", body: "x", partName: "1.4", headers: { "content-disposition": ['attachment; filename="a.html"'] } },
   ] });
-  assert.equal(p.text, "t");
+  assert.equal(p.text, "");
   assert.equal(p.html, "<b>h</b>");
-  assert.deepEqual(p.attachments.map((a) => [a.partName, a.name]), [["1.2", "second.html"], ["1.3", "a.txt"]]);
+  assert.deepEqual(p.attachments.map((a) => [a.partName, a.name]), [["1.2", "second.html"], ["1.3", "notes.txt"], ["1.4", "a.html"]]);
+});
+
+test("collect gives up with hasMore after maxScanned messages", async () => {
+  calls.length = 0;
+  const r = await bg.collect(messenger.messages.query({}), 10, { keep: (m) => m.id === 5, maxScanned: 3 });
+  assert.deepEqual(r, { messages: [], hasMore: true });
+  assert.deepEqual(calls.at(-1), ["abort", "L2"]);
 });
 
 test("headerParam: RFC 2231 charsets and continuations, quoted values", () => {
