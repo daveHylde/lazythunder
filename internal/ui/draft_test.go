@@ -7,7 +7,7 @@ import (
 )
 
 func TestDraftRoundTrip(t *testing.T) {
-	in := tb.Draft{Kind: tb.NewMail, From: "a@x.no", To: "b@y.no", Subject: "Hei: igjen", Body: "Linje 1\n# not a comment in body\n"}
+	in := tb.Draft{Kind: tb.NewMail, From: "a@x.no", To: "b@y.no", Bcc: "Kari <k@z.no>", Subject: "Hei: igjen", Body: "Linje 1\n# not a comment in body\n"}
 	out, err := parseDraft(tb.Draft{Kind: tb.NewMail}, renderDraft(in, "context line"))
 	if err != nil {
 		t.Fatal(err)

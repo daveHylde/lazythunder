@@ -71,7 +71,7 @@ func (a *Agent) ReviseDraft(ctx context.Context, d tb.Draft, original string, hi
 	}
 	switch d.Kind {
 	case tb.Reply, tb.ReplyAll:
-		user.WriteString("Recipients and subject: set by the reply, return them unchanged (empty).\n")
+		user.WriteString("Recipients and subject: set by the reply, return them empty.\n")
 	case tb.Forward:
 		fmt.Fprintf(&user, "Forward to: %s\n", d.To)
 	default:
@@ -96,7 +96,7 @@ func (a *Agent) ReviseDraft(ctx context.Context, d tb.Draft, original string, hi
 	case tb.Reply, tb.ReplyAll:
 		r.To, r.Cc, r.Subject = d.To, d.Cc, d.Subject
 	case tb.Forward:
-		r.Cc, r.Subject = d.Cc, d.Subject // Submit sends only To for forwards
+		r.Cc, r.Subject = d.Cc, d.Subject // the agent writes only a forward's To
 	}
 	if r.To == "" {
 		r.To = d.To

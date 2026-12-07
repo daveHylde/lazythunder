@@ -212,12 +212,16 @@ func TestSubmitParams(t *testing.T) {
 			`{"body":"B","kind":"new","send":false,"subject":"S","to":"a@x"}`},
 		{"new send with from and cc", Draft{Kind: NewMail, From: "me@x", To: "a@x", Cc: "c@x", Subject: "S", Body: "B"}, true,
 			`{"body":"B","cc":"c@x","from":"me@x","kind":"new","send":true,"subject":"S","to":"a@x"}`},
-		{"reply ignores recipients", Draft{Kind: Reply, ReplyTo: 3, To: "x", Cc: "y", From: "z", Subject: "s", Body: "ok"}, false,
-			`{"body":"ok","kind":"reply","replyTo":3,"send":false}`},
+		{"reply with recipients replaces them", Draft{Kind: Reply, ReplyTo: 3, To: "x", From: "z", Subject: "s", Body: "ok"}, false,
+			`{"body":"ok","cc":"","kind":"reply","replyTo":3,"send":false,"to":"x"}`},
+		{"reply without To leaves Cc to Thunderbird", Draft{Kind: Reply, ReplyTo: 3, Cc: "y", Bcc: "b@x", Body: "ok"}, false,
+			`{"bcc":"b@x","body":"ok","kind":"reply","replyTo":3,"send":false}`},
 		{"reply all send", Draft{Kind: ReplyAll, ReplyTo: 4, Body: "ok"}, true,
 			`{"body":"ok","kind":"replyAll","replyTo":4,"send":true}`},
 		{"forward", Draft{Kind: Forward, ReplyTo: 5, To: "f@x", Subject: "ignored", Body: "fyi"}, true,
 			`{"body":"fyi","kind":"forward","replyTo":5,"send":true,"to":"f@x"}`},
+		{"forward with cc and bcc", Draft{Kind: Forward, ReplyTo: 5, To: "f@x", Cc: "c@x", Bcc: "b@x", Body: "fyi"}, true,
+			`{"bcc":"b@x","body":"fyi","cc":"c@x","kind":"forward","replyTo":5,"send":true,"to":"f@x"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, params := recordHub(t, nil)

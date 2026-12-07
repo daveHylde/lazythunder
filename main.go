@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"log"
@@ -19,20 +20,30 @@ import (
 	"github.com/daveHylde/lazythunder/internal/agent"
 	"github.com/daveHylde/lazythunder/internal/bg"
 	"github.com/daveHylde/lazythunder/internal/cli"
+	"github.com/daveHylde/lazythunder/internal/contacts"
 	"github.com/daveHylde/lazythunder/internal/hub"
 	"github.com/daveHylde/lazythunder/internal/install"
+	"github.com/daveHylde/lazythunder/internal/profile"
 	"github.com/daveHylde/lazythunder/internal/store"
 	"github.com/daveHylde/lazythunder/internal/tb"
 	"github.com/daveHylde/lazythunder/internal/ui"
 )
 
 var usage = "usage: lazythunder [daemon | open-thunderbird | install | hub]\n       " +
-	strings.ReplaceAll(strings.TrimSpace(cli.Usage()), "\n", "\n       ")
+	strings.ReplaceAll(strings.TrimSpace(cli.Usage()), "\n", "\n       ") +
+	"\n       lazythunder contacts [QUERY...]"
 
 func main() {
 	// Thunderbird runs a native-messaging host as `<path> <manifest-path> <extension-id>`.
 	if len(os.Args) == 3 && os.Args[2] == hub.AddonID {
 		if hub.Main(true) != nil {
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "contacts" {
+		if err := listContacts(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "lazythunder:", err)
 			os.Exit(1)
 		}
 		return
@@ -72,6 +83,24 @@ func main() {
 		fmt.Fprintln(os.Stderr, "lazythunder:", err)
 		os.Exit(1)
 	}
+}
+
+// listContacts prints the addresses matching the words of args, best first,
+// one `Name <address>` per line: for editor completion of To/Cc/Bcc.
+func listContacts(args []string) error {
+	dir, err := profile.Dir()
+	if err != nil {
+		return err
+	}
+	cs, err := contacts.Load(context.Background(), dir)
+	if err != nil {
+		return err
+	}
+	w := bufio.NewWriter(os.Stdout)
+	for _, c := range contacts.Match(cs, strings.Join(args, " "), 50) {
+		fmt.Fprintln(w, c)
+	}
+	return w.Flush()
 }
 
 // daemon writes notes, reply status and unsubscribe methods as mail

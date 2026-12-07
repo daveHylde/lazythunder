@@ -814,19 +814,23 @@ const (
 	Forward
 )
 
-// Draft is an outgoing message. For Reply/ReplyAll only Body is used;
-// Thunderbird fills recipients and subject from ReplyTo.
+// Draft is an outgoing message. For Reply/ReplyAll Thunderbird fills the
+// subject from ReplyTo, and the recipients too unless To is set: then To, Cc
+// replace them.
 type Draft struct {
-	Kind                  DraftKind
-	ReplyTo               int // source message for Reply/ReplyAll/Forward
-	From, To, Cc, Subject string
-	Body                  string
+	Kind                       DraftKind
+	ReplyTo                    int // source message for Reply/ReplyAll/Forward
+	From, To, Cc, Bcc, Subject string
+	Body                       string
 }
 
 // Submit saves the draft to Drafts, or sends it when send is true.
 func (c *Client) Submit(ctx context.Context, d Draft, send bool) error {
 	kind := [...]string{NewMail: "new", Reply: "reply", ReplyAll: "replyAll", Forward: "forward"}[d.Kind]
 	params := map[string]any{"kind": kind, "body": d.Body, "send": send}
+	if d.Bcc != "" {
+		params["bcc"] = d.Bcc
+	}
 	switch d.Kind {
 	case NewMail:
 		params["to"], params["subject"] = d.To, d.Subject
@@ -838,8 +842,14 @@ func (c *Client) Submit(ctx context.Context, d Draft, send bool) error {
 		}
 	case Reply, ReplyAll:
 		params["replyTo"] = d.ReplyTo
+		if d.To != "" { // replaces Thunderbird's recipients, Cc too (empty clears it)
+			params["to"], params["cc"] = d.To, d.Cc
+		}
 	case Forward:
 		params["replyTo"], params["to"] = d.ReplyTo, d.To
+		if d.Cc != "" {
+			params["cc"] = d.Cc
+		}
 	}
 	return c.call(ctx, "submit", params, nil)
 }

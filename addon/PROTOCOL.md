@@ -48,7 +48,7 @@ Message ids are Thunderbird MailExtension message ids (ints).
 | `move` | `ids`, `folder` | – |
 | `archive` | `ids` | – |
 | `delete` | `ids` (to trash) | – |
-| `submit` | `kind`: new/reply/replyAll/forward, `replyTo` (id), `from` (identity email; replies and forwards default to the identity in the message's account it was addressed to, else that account's default), `to`, `cc`, `subject`, `body` (plain text: the whole text, signature included; Thunderbird's identity signature is left out, a reply adds only the quote below it), `send` (bool; false saves a draft) | – |
+| `submit` | `kind`: new/reply/replyAll/forward, `replyTo` (id), `from` (identity email; replies and forwards default to the identity in the message's account it was addressed to, else that account's default), `to`, `cc`, `bcc` (comma-separated address lists; on replies a given `to` replaces Thunderbird's To and Cc with `to`/`cc`), `subject`, `body` (plain text: the whole text, signature included; Thunderbird's identity signature is left out, a reply adds only the quote below it), `send` (bool; false saves a draft) | – |
 
 ## Account management
 

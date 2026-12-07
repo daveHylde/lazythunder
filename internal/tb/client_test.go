@@ -176,7 +176,7 @@ func TestOpsParams(t *testing.T) {
 	}
 	c.MarkFolderRead(ctx, "account1://INBOX")
 	c.Mark(ctx, []int{1, 2}, "junk")
-	c.Submit(ctx, Draft{Kind: ReplyAll, ReplyTo: 9, Body: "ok", To: "ignored"}, true)
+	c.Submit(ctx, Draft{Kind: ReplyAll, ReplyTo: 9, Body: "ok"}, true)
 	c.Search(ctx, "", SearchOpts{Folder: "f", Unread: true, Limit: 5})
 	for op, want := range map[string]string{
 		"download":       `{"id":5,"part":"1.2"}`,
