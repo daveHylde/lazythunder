@@ -6,8 +6,11 @@ package contacts
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
+	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -94,15 +97,45 @@ func Load(ctx context.Context, dir string) ([]Contact, error) {
 	return out, nil
 }
 
-// open opens a Thunderbird database read-only without taking its lock.
+// open opens gloda read-only without taking Thunderbird's lock.
 func open(path string) (*sql.DB, error) {
 	return sql.Open("sqlite", (&url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro&immutable=1"}).String())
+}
+
+// snapshot copies a WAL database with its -wal file to a temporary directory:
+// Thunderbird keeps recent writes (new collected addresses) in the WAL, which
+// an immutable open ignores, and holds the lock a normal open would need.
+// The files are small, unlike gloda's.
+func snapshot(path string) (string, error) {
+	dir, err := os.MkdirTemp("", "lazythunder-contacts-*")
+	if err != nil {
+		return "", err
+	}
+	dst := filepath.Join(dir, filepath.Base(path))
+	for _, suffix := range []string{"", "-wal"} {
+		b, err := os.ReadFile(path + suffix)
+		if err == nil {
+			err = os.WriteFile(dst+suffix, b, 0o600)
+		} else if suffix != "" && errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			os.RemoveAll(dir)
+			return "", err
+		}
+	}
+	return dst, nil
 }
 
 // readBook reads an address book: one card per id in properties, with the
 // address in PrimaryEmail/SecondEmail or, for CardDAV books, only in _vCard.
 func readBook(ctx context.Context, path string, book bool, add func(string, string, int, bool)) error {
-	db, err := open(path)
+	snap, err := snapshot(path)
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(filepath.Dir(snap))
+	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: snap}).String())
 	if err != nil {
 		return err
 	}

@@ -47,7 +47,7 @@ func ReplyRecipients(h mail.Header, all bool, own []string) (to, cc string) {
 	case all:
 		t, c = pick(sender, "To"), pick("Cc")
 	default:
-		if t = pick(sender); len(t) == 0 { // one's own message: to its recipients again
+		if t = pick(sender); len(t) == 0 && len(addresses(h, sender)) > 0 { // one's own message: to its recipients again
 			t = pick("To")
 		}
 	}

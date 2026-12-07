@@ -45,7 +45,7 @@ function _G.lazythunder_complete(findstart, base)
     -- equal: the list is already matched; Vim's prefix filter would drop "Kari <k@x>" for "k@x"
     items[#items + 1] = { word = addr, equal = 1 }
   end
-  return items
+  return { words = items, refresh = "always" } -- asked again per key while the menu is open
 end
 
 vim.bo.completefunc = "v:lua.lazythunder_complete"
@@ -53,7 +53,7 @@ vim.opt_local.completeopt = { "menuone", "noinsert" }
 
 local group = vim.api.nvim_create_augroup("lazythunder_contacts_" .. vim.api.nvim_get_current_buf(), {})
 
--- Query again on every keystroke so the list narrows on name and address alike.
+-- Open the menu as you type; once open, refresh keeps it narrowing.
 vim.api.nvim_create_autocmd("TextChangedI", {
   group = group,
   buffer = 0,

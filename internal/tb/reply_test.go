@@ -28,6 +28,7 @@ func TestReplyRecipients(t *testing.T) {
 		{"reply all follows Mail-Followup-To", "From: pal@y.no\nTo: me@x.no\nCc: ca@z.no\nMail-Followup-To: dev@list.no", true, "dev@list.no", ""},
 		{"own message goes to its recipients", "From: Me <me@x.no>\nTo: Bo <bo@z.no>\nCc: ca@z.no", false, "Bo <bo@z.no>", ""},
 		{"own message reply all", "From: me@x.no\nTo: Bo <bo@z.no>\nCc: ca@z.no", true, "Bo <bo@z.no>", "ca@z.no"},
+		{"unparsable sender leaves it to Thunderbird", "From: <<broken\nTo: Bo <bo@z.no>", false, "", ""},
 		{"only cc left moves to To", "From: me@x.no\nCc: ca@z.no", true, "ca@z.no", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

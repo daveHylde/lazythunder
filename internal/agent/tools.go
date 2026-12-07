@@ -179,7 +179,11 @@ func (a *Agent) dispatch(ctx context.Context, name string, p args, h Hooks) (str
 		if k != tb.NewMail && p.MessageID == 0 {
 			return "", fmt.Errorf("message_id is required for %s", p.Kind)
 		}
-		h.Propose(tb.Draft{Kind: k, ReplyTo: p.MessageID, From: p.From, To: p.To, Cc: p.Cc, Subject: p.Subject, Body: p.Body}, p.Note)
+		d := tb.Draft{Kind: k, ReplyTo: p.MessageID, From: p.From, To: p.To, Cc: p.Cc, Subject: p.Subject, Body: p.Body}
+		if k == tb.Reply || k == tb.ReplyAll { // Thunderbird picks a reply's recipients unless the user sets them
+			d.To, d.Cc = "", ""
+		}
+		h.Propose(d, p.Note)
 		return "draft handed to the user for review; do not propose it again", nil
 	}
 	return "", fmt.Errorf("unknown tool %q", name)

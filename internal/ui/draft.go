@@ -78,6 +78,9 @@ func validDraft(d tb.Draft) error {
 	if (d.Kind == tb.NewMail || d.Kind == tb.Forward) && strings.TrimSpace(d.To) == "" {
 		return fmt.Errorf("To: is empty")
 	}
+	if strings.TrimSpace(d.To) == "" && strings.TrimSpace(d.Cc) != "" {
+		return fmt.Errorf("Cc: needs a To: (an empty To lets Thunderbird pick both)")
+	}
 	return nil
 }
 
