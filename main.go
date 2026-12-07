@@ -18,6 +18,7 @@ import (
 
 	"github.com/daveHylde/lazythunder/internal/agent"
 	"github.com/daveHylde/lazythunder/internal/bg"
+	"github.com/daveHylde/lazythunder/internal/cli"
 	"github.com/daveHylde/lazythunder/internal/hub"
 	"github.com/daveHylde/lazythunder/internal/install"
 	"github.com/daveHylde/lazythunder/internal/store"
@@ -25,7 +26,8 @@ import (
 	"github.com/daveHylde/lazythunder/internal/ui"
 )
 
-const usage = "usage: lazythunder [daemon | open-thunderbird | install | hub]"
+var usage = "usage: lazythunder [daemon | open-thunderbird | install | hub]\n       " +
+	strings.ReplaceAll(strings.TrimSpace(cli.Usage()), "\n", "\n       ")
 
 func main() {
 	// Thunderbird runs a native-messaging host as `<path> <manifest-path> <extension-id>`.
@@ -36,6 +38,12 @@ func main() {
 		return
 	}
 	c := tb.New()
+	if len(os.Args) > 1 && cli.Is(os.Args[1]) {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		code := cli.Run(ctx, c, os.Args[1:], os.Stdout, os.Stderr)
+		stop()
+		os.Exit(code)
+	}
 	run := func() error { return ui.Run(c, agent.New(c)) }
 	switch arg := strings.Join(os.Args[1:], " "); arg {
 	case "":

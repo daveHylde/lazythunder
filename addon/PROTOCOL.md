@@ -38,7 +38,7 @@ Message ids are Thunderbird MailExtension message ids (ints).
 | `folders` | – | `[Folder]`, every folder of every account, with unread/total counts and depth |
 | `search` | `from`, `subject`, `folder` (id), `since`, `until` (RFC 3339), `unread`, `includeJunk`, `limit` | `Page`. Header filters only (no full text). Junk excluded unless `includeJunk`. `hasMore` when more than `limit` matched |
 | `byMessageId` | `lookups: [{id: headerMessageId, folders?: [folder id]}]` | `[Message]`, every copy found; `folders` limits the search to those folders |
-| `read` | `id` | `FullMessage` (`parts.text`, `parts.html`, `parts.attachments`) |
+| `read` | `id` | `FullMessage` (`parts.text`, `parts.html`, `parts.attachments`). Attachments include every non-text part, inline ones too, and any part named by `filename=`/`name=` (RFC 2231 too) |
 | `headers` | `id` | `{"raw": "<header block, CRLF or LF>"}` |
 | `thread` | `id` | `{"thread": [Message]}` oldest first |
 | `attachments` | `id` | `[Attachment]` incl. inline parts with `contentId` |

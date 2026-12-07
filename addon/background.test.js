@@ -100,6 +100,28 @@ test("extractParts splits text, html, attachments", () => {
   assert.deepEqual(p, { text: "t", html: "<b>h</b>", attachments: [{ name: "a.pdf", contentType: "application/pdf", partName: "1.3", size: 9 }] });
 });
 
+test("extractParts lists inline and filename-only parts with their header name", () => {
+  const p = bg.extractParts({ contentType: "multipart/mixed", parts: [
+    { contentType: "text/html", body: "<b>h</b>", partName: "1.1" },
+    // inline PDF, name only in Content-Disposition (RFC 2231 continuation too)
+    { contentType: "application/pdf", partName: "1.2", size: 5,
+      headers: { "content-disposition": ['inline; filename*0="Receipt-"; filename*1="1.pdf"'] } },
+    // receipt sent as an inline text part with only filename=: not body text
+    { contentType: "text/html", body: "<p>r</p>", partName: "1.3", size: 8,
+      headers: { "content-disposition": ['inline; filename="receipt.html"'] } },
+    // name only in Content-Type
+    { contentType: "application/octet-stream", partName: "1.4", size: 3,
+      headers: { "content-type": ['application/octet-stream; name="Invoice.pdf"'] } },
+    { contentType: "application/pdf", partName: "1.5", size: 1 },
+    { contentType: "application/pdf", partName: "1.6", size: 1,
+      headers: { "content-disposition": ["inline; filename*=UTF-8''Kvittering%20%C3%A5.pdf"] } },
+  ] });
+  assert.equal(p.html, "<b>h</b>");
+  assert.deepEqual(p.attachments.map((a) => [a.partName, a.name]), [
+    ["1.2", "Receipt-1.pdf"], ["1.3", "receipt.html"], ["1.4", "Invoice.pdf"], ["1.5", "unnamed"], ["1.6", "Kvittering å.pdf"],
+  ]);
+});
+
 test("thread ids from References / In-Reply-To / Message-ID", () => {
   const ids = bg.buildThreadIds("Message-ID: <c@x>\r\nReferences: <a@x>\r\n <b@x>\r\nIn-Reply-To: <b@x>\r\n\r\n");
   assert.deepEqual([...ids], ["a@x", "b@x", "c@x"]);

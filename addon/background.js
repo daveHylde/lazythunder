@@ -461,9 +461,12 @@ function extractParts(part, result = { text: "", html: "", attachments: [] }) {
   if (!part) return result;
   const ct = (part.contentType || "").toLowerCase();
   // A named or Content-Disposition: attachment part is an attachment even if it is text/*.
-  const isAttachment = part.name ||
+  // Receipts (Stripe, Link) may name an inline part only by filename= or name=.
+  const name = part.name || headerParam(part.headers?.["content-disposition"], "filename") ||
+    headerParam(part.headers?.["content-type"], "name");
+  const isAttachment = name ||
     part.headers?.["content-disposition"]?.some((v) => /^attachment\b/i.test(v));
-  const att = () => ({ name: part.name || "unnamed", contentType: ct, partName: part.partName, size: part.size || 0 });
+  const att = () => ({ name: name || "unnamed", contentType: ct, partName: part.partName, size: part.size || 0 });
   if (isAttachment && part.partName) {
     result.attachments.push(att());
     return result;
@@ -475,6 +478,27 @@ function extractParts(part, result = { text: "", html: "", attachments: [] }) {
   }
   for (const sub of part.parts || []) extractParts(sub, result);
   return result;
+}
+
+/** A parameter of the first header value: param=, quoted, or RFC 2231 param*= / param*0= continuations. */
+function headerParam(values, param) {
+  const v = values?.[0];
+  if (!v) return "";
+  const re = new RegExp(`;\\s*${param}(\\*\\d+)?(\\*)?\\s*=\\s*("(?:[^"\\\\]|\\\\.)*"|[^;]*)`, "gi");
+  const pieces = [];
+  for (const [, idx, ext, raw] of v.matchAll(re)) {
+    let s = raw.trim();
+    if (s.startsWith('"')) s = s.slice(1, -1).replace(/\\(.)/g, "$1");
+    if (ext) { // charset'lang'percent-encoded
+      const m = s.match(/^([^']*)'[^']*'(.*)$/);
+      try { s = decodeURIComponent(m ? m[2] : s); } catch { /* keep as is */ }
+    }
+    pieces.push([idx ? Number(idx.slice(1)) : -1, s]);
+  }
+  if (!pieces.length) return "";
+  const plain = pieces.find(([i]) => i < 0);
+  const parts = pieces.filter(([i]) => i >= 0).sort((a, b) => a[0] - b[0]);
+  return parts.length ? parts.map(([, s]) => s).join("") : plain[1];
 }
 
 /** Walk a paged MessageList; stop at limit+1 matches (proving hasMore) and abort the list. */
