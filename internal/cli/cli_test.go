@@ -173,6 +173,11 @@ func TestSearchAttachmentLookupFailureWarns(t *testing.T) {
 	if code != 0 || strings.Count(stdout, "\n") != 2 || !strings.Contains(stderr, "Message not found: 2") {
 		t.Errorf("code %d stdout %q stderr %q", code, stdout, stderr)
 	}
+	// unknown, not false: the failed one is null, the other still false
+	if !strings.Contains(stdout, `"id":2,`) || !strings.Contains(stdout, `"hasAttachments":null`) ||
+		!strings.Contains(stdout, `"hasAttachments":false`) {
+		t.Errorf("stdout %q, want hasAttachments null for 2 and false for 1", stdout)
+	}
 }
 
 func TestSearchMoreWarns(t *testing.T) {

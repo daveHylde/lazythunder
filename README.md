@@ -276,13 +276,14 @@ lazythunder download 95 1.3 --out receipt.pdf
 ```
 
 - A search line: `id`, `date`, `from`, `to`, `cc`, `subject`, `folder` (folder id), `messageId`
-  and `hasAttachments` (pictures embedded in the HTML don't count). Copies of one mail, in one
+  and `hasAttachments` (pictures embedded in the HTML don't count; `null` with a warning on
+  stderr when the lookup failed). Copies of one mail, in one
   folder or several, have their own `id` but share `messageId`.
 - `read` gives the same fields plus `text`, `html` and `attachments`: `part`, `name`, `type`,
   `size`. Inline parts count too, including those named only by `filename=` or `name=`, as
   Stripe and Link receipts do. `part` is what `download` takes.
-- `--from` and `--subject` match part of the sender's name or the whole address (Thunderbird
-  doesn't match part of an address). `--folder` takes an id such as
+- `--from` matches part of the sender's name, the whole address, or (given a `.` or `@`) part
+  of the address, such as `stripe.com` or `@github.com`; `--subject` part of the subject. `--folder` takes an id such as
   `account3://INBOX/Kvitteringer`, the `folder` of any result.
 - `--since` and `--until` take RFC 3339, `YYYY-MM-DD`, `today`, `yesterday` or `7d`, `2w`,
   `3m`, `1y`; `--until` with a date, `today` or `yesterday` includes that day.

@@ -94,14 +94,23 @@ const OPS = {
     const limit = p.limit ?? DEFAULT_LIMIT;
     if (!Number.isSafeInteger(limit) || limit < 0) throw invalid("limit must be a nonnegative integer");
     const q = { messagesPerPage: Math.min(Math.max(limit + 1, 1), 1000) };
-    if (p.from) q.author = str(p.from, "from");
+    let keep;
+    if (p.from) {
+      const from = str(p.from, "from");
+      if (thunderbirdAuthor(from)) q.author = from;
+      else {
+        const needle = from.toLowerCase();
+        keep = (m) => (m.author || "").toLowerCase().includes(needle);
+        q.messagesPerPage = 1000;
+      }
+    }
     if (p.subject) q.subject = str(p.subject, "subject");
     if (p.folder) q.folderId = str(p.folder, "folder");
     if (p.since) q.fromDate = date(p.since, "since");
     if (p.until) q.toDate = date(p.until, "until");
     if (p.unread) q.unread = true;
     if (!p.includeJunk) q.junk = false;
-    const { messages, hasMore } = await collect(api.messages.query(q), limit);
+    const { messages, hasMore } = await collect(api.messages.query(q), limit, keep && { keep, maxScanned: MAX_FILTER_SCAN });
     return { messages, total: messages.length, hasMore };
   },
 
@@ -158,11 +167,9 @@ const OPS = {
     return { thread };
   },
 
+  // The part walk read uses, so search's hasAttachments agrees with read's list.
   async attachments(p) {
-    return (await api.messages.listAttachments(msgId(p.id))).map((a) => ({
-      name: a.name, contentType: a.contentType, partName: a.partName, size: a.size,
-      contentId: a.contentId || "",
-    }));
+    return extractParts(await api.messages.getFull(msgId(p.id))).attachments;
   },
 
   async download(p) {
@@ -460,13 +467,21 @@ function formatMessage(msg) {
 function extractParts(part, result = { text: "", html: "", attachments: [] }) {
   if (!part) return result;
   const ct = (part.contentType || "").toLowerCase();
-  // A named or Content-Disposition: attachment part is an attachment even if it is text/*.
+  // A named or Content-Disposition: attachment part is an attachment even if it is text/*
+  // (except the first text/html part, below).
   // Receipts (Stripe, Link) may name an inline part only by filename= or name=.
   const name = part.name || headerParam(part.headers?.["content-disposition"], "filename") ||
     headerParam(part.headers?.["content-type"], "name");
-  const isAttachment = name ||
-    part.headers?.["content-disposition"]?.some((v) => /^attachment\b/i.test(v));
-  const att = () => ({ name: name || "unnamed", contentType: ct, partName: part.partName, size: part.size || 0 });
+  const disposed = part.headers?.["content-disposition"]?.some((v) => /^attachment\b/i.test(v));
+  const isAttachment = name || disposed;
+  const att = () => ({ name: name || "unnamed", contentType: ct, partName: part.partName, size: part.size || 0,
+    contentId: part.headers?.["content-id"]?.[0] || "" });
+  // Yet the first text/html part is the body even when named (unless disposed as attachment):
+  // some senders name the HTML body itself.
+  if (ct === "text/html" && part.body && !disposed && !result.html) {
+    result.html = part.body;
+    return result;
+  }
   if (isAttachment && part.partName) {
     result.attachments.push(att());
     return result;
@@ -491,45 +506,73 @@ function headerParam(values, param) {
   re.lastIndex = v.indexOf(";");
   if (re.lastIndex < 0) return "";
   let plain = "";
+  let whole = null; // param*= (RFC 2231 encoded, not continued)
   const pieces = []; // [index, value, percent-encoded]
   for (let m; (m = re.exec(v));) {
     const key = m[1].toLowerCase();
     let val = m[2].trim();
     if (val.startsWith('"')) val = val.slice(1, -1).replace(/\\(.)/g, "$1");
     if (key === param) plain = val;
-    else if (key === param + "*") pieces.push([0, val, true]);
+    else if (key === param + "*") whole = val;
     else {
       const c = key.match(/^([^*]+)\*(\d+)(\*?)$/);
       if (c && c[1] === param) pieces.push([Number(c[2]), val, c[3] === "*"]);
     }
   }
+  if (whole !== null) pieces.splice(0, pieces.length, [0, whole, true]);
   if (!pieces.length) return plain;
   pieces.sort((a, b) => a[0] - b[0]);
   let charset = "utf-8";
-  const bytes = [];
+  let out = "";
+  let bytes = []; // encoded pieces' bytes, decoded together: a character may span pieces
+  const flush = () => {
+    let dec;
+    try { dec = new TextDecoder(charset); } catch { dec = new TextDecoder(); }
+    out += dec.decode(new Uint8Array(bytes));
+    bytes = [];
+  };
   pieces.forEach(([, val, enc], i) => {
-    if (enc && i === 0) {
+    if (!enc) { flush(); out += val; return; }
+    if (i === 0) {
       const m = val.match(/^([^']*)'[^']*'(.*)$/);
       if (m) [charset, val] = [m[1] || charset, m[2]];
     }
-    if (!enc) return bytes.push(...new TextEncoder().encode(val));
     for (let j = 0; j < val.length; j++) {
       const hex = val[j] === "%" && /^[0-9a-f]{2}$/i.test(val.slice(j + 1, j + 3));
       if (hex) { bytes.push(parseInt(val.slice(j + 1, j + 3), 16)); j += 2; } else bytes.push(...new TextEncoder().encode(val[j]));
     }
   });
-  let dec;
-  try { dec = new TextDecoder(charset); } catch { dec = new TextDecoder(); }
-  return dec.decode(new Uint8Array(bytes));
+  flush();
+  return out;
 }
 
-/** Walk a paged MessageList; stop at limit+1 matches (proving hasMore) and abort the list. */
-async function collect(firstPage, limit) {
+/**
+ * Whether Thunderbird's author query does what --from means (a substring of
+ * the sender): it matches a name partially but an address only whole, so a
+ * domain or address fragment ("stripe.com", "@github.com") is filtered here.
+ */
+function thunderbirdAuthor(from) {
+  return !/[.@]/.test(from) || /^[^\s@<>]+@[^\s@<>]+$/.test(from) || /<[^\s@<>]+@[^\s@<>]+>\s*$/.test(from);
+}
+
+// Headers a filtered search reads before giving up with hasMore, so a rare sender
+// in a big mailbox returns before the client's call timeout.
+const MAX_FILTER_SCAN = 50000;
+
+/**
+ * Walk a paged MessageList, keeping messages keep accepts (all by default);
+ * stop at limit+1 matches (proving hasMore) or after maxScanned messages (hasMore
+ * too: the rest is unknown) and abort the list.
+ */
+async function collect(firstPage, limit, { keep = () => true, maxScanned = Infinity } = {}) {
   let page = await firstPage;
   const messages = [];
+  let scanned = 0;
   try {
     while (page) {
       for (const m of page.messages || []) {
+        if (scanned++ >= maxScanned) return { messages, hasMore: true };
+        if (!keep(m)) continue;
         if (messages.length >= limit) return { messages, hasMore: true };
         messages.push(formatMessage(m));
       }
@@ -701,7 +744,7 @@ function drain() {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { handle, changed, toBackendServer, fromBackendServer, formatMessage, extractParts, headerParam, headerBlock, buildThreadIds, normalizeSubject, setPort: (p) => { port = p; } };
+  module.exports = { handle, changed, toBackendServer, fromBackendServer, formatMessage, extractParts, headerParam, collect, headerBlock, buildThreadIds, normalizeSubject, setPort: (p) => { port = p; } };
 } else {
   listen();
   connect();
