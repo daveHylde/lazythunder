@@ -100,6 +100,42 @@ test("extractParts splits text, html, attachments", () => {
   assert.deepEqual(p, { text: "t", html: "<b>h</b>", attachments: [{ name: "a.pdf", contentType: "application/pdf", partName: "1.3", size: 9 }] });
 });
 
+test("extractParts lists inline and filename-only parts with their header name", () => {
+  const p = bg.extractParts({ contentType: "multipart/mixed", parts: [
+    { contentType: "text/html", body: "<b>h</b>", partName: "1.1" },
+    // inline PDF, name only in Content-Disposition (RFC 2231 continuation too)
+    { contentType: "application/pdf", partName: "1.2", size: 5,
+      headers: { "content-disposition": ['inline; filename*0="Receipt-"; filename*1="1.pdf"'] } },
+    // receipt sent as an inline text part with only filename=: not body text
+    { contentType: "text/html", body: "<p>r</p>", partName: "1.3", size: 8,
+      headers: { "content-disposition": ['inline; filename="receipt.html"'] } },
+    // name only in Content-Type
+    { contentType: "application/octet-stream", partName: "1.4", size: 3,
+      headers: { "content-type": ['application/octet-stream; name="Invoice.pdf"'] } },
+    { contentType: "application/pdf", partName: "1.5", size: 1 },
+    { contentType: "application/pdf", partName: "1.6", size: 1,
+      headers: { "content-disposition": ["inline; filename*=UTF-8''Kvittering%20%C3%A5.pdf"] } },
+  ] });
+  assert.equal(p.html, "<b>h</b>");
+  assert.deepEqual(p.attachments.map((a) => [a.partName, a.name]), [
+    ["1.2", "Receipt-1.pdf"], ["1.3", "receipt.html"], ["1.4", "Invoice.pdf"], ["1.5", "unnamed"], ["1.6", "Kvittering å.pdf"],
+  ]);
+});
+
+test("headerParam: RFC 2231 charsets and continuations, quoted values", () => {
+  const h = (v, p = "filename") => bg.headerParam([v], p);
+  // a Proshop invoice: Thunderbird gives this part no name
+  assert.equal(h("application/octet-stream;\r\n\tname*=iso-8859-1''Vilk%E5r%20og%20betingelser.pdf", "name"), "Vilkår og betingelser.pdf");
+  assert.equal(h(`attachment; filename="fb.pdf"; filename*=UTF-8''Kvittering%20%C3%A5.pdf`), "Kvittering å.pdf");
+  assert.equal(h("attachment; filename*0*=UTF-8''%C3; filename*1*=%A5.pdf"), "å.pdf");
+  assert.equal(h(`inline; filename*1="b.pdf"; filename*0="a"`), "ab.pdf");
+  assert.equal(h(`application/pdf; x="a; name=evil"; name="good.pdf"`, "name"), "good.pdf");
+  assert.equal(h(`inline; filename="a \\"q\\".pdf"`), 'a "q".pdf');
+  assert.equal(h("attachment; filename=plain.pdf"), "plain.pdf");
+  assert.equal(h("inline; filename=x.pdf", "name"), "");
+  assert.equal(bg.headerParam(undefined, "name"), "");
+});
+
 test("thread ids from References / In-Reply-To / Message-ID", () => {
   const ids = bg.buildThreadIds("Message-ID: <c@x>\r\nReferences: <a@x>\r\n <b@x>\r\nIn-Reply-To: <b@x>\r\n\r\n");
   assert.deepEqual([...ids], ["a@x", "b@x", "c@x"]);

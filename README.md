@@ -257,6 +257,38 @@ folder; older mail is summarized when you rest on it. Everything is stored in
 (`~/.cache/lazythunder/summaries-v2.json`) is imported on first start and then removed; a
 corrupt one is renamed to `summaries-v2.json.bad`.
 
+## Scripting
+
+Four commands print JSON for scripts and agents, without the UI. They talk to Thunderbird the
+same way the UI does, starting it headless if needed; when it can't be reached they print an
+error on stderr and exit 1 (2 for bad arguments). Progress and warnings go to stderr, so stdout
+is JSON only.
+
+```sh
+# header search, one JSON object per line, newest first
+lazythunder search --from mistral --folder account3://INBOX/Kvitteringer --since 2026-08-01 --until 2026-08-31
+# full text (sender, recipients, subject, attachment names, body), same filters and shape
+lazythunder fulltext Sference receipt --since 30d
+# one message: headers, text, html and its attachments
+lazythunder read 95
+# save one attachment; prints {"path": ..., "size": ...}
+lazythunder download 95 1.3 --out receipt.pdf
+```
+
+- A search line: `id`, `date`, `from`, `to`, `cc`, `subject`, `folder` (folder id), `messageId`
+  and `hasAttachments` (pictures embedded in the HTML don't count). Copies of one mail, in one
+  folder or several, have their own `id` but share `messageId`.
+- `read` gives the same fields plus `text`, `html` and `attachments`: `part`, `name`, `type`,
+  `size`. Inline parts count too, including those named only by `filename=` or `name=`, as
+  Stripe and Link receipts do. `part` is what `download` takes.
+- `--from` and `--subject` match part of the sender's name or the whole address (Thunderbird
+  doesn't match part of an address). `--folder` takes an id such as
+  `account3://INBOX/Kvitteringer`, the `folder` of any result.
+- `--since` and `--until` take RFC 3339, `YYYY-MM-DD`, `today`, `yesterday` or `7d`, `2w`,
+  `3m`, `1y`; `--until` with a date, `today` or `yesterday` includes that day.
+- `--limit` defaults to 50. With more matches than that, stderr says so: narrow the search or
+  raise the limit, since which messages are left out is up to Thunderbird.
+
 ## Privacy note
 
 Remote images load automatically, which tells senders when you open their mail. Tracking pixels

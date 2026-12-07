@@ -461,9 +461,12 @@ function extractParts(part, result = { text: "", html: "", attachments: [] }) {
   if (!part) return result;
   const ct = (part.contentType || "").toLowerCase();
   // A named or Content-Disposition: attachment part is an attachment even if it is text/*.
-  const isAttachment = part.name ||
+  // Receipts (Stripe, Link) may name an inline part only by filename= or name=.
+  const name = part.name || headerParam(part.headers?.["content-disposition"], "filename") ||
+    headerParam(part.headers?.["content-type"], "name");
+  const isAttachment = name ||
     part.headers?.["content-disposition"]?.some((v) => /^attachment\b/i.test(v));
-  const att = () => ({ name: part.name || "unnamed", contentType: ct, partName: part.partName, size: part.size || 0 });
+  const att = () => ({ name: name || "unnamed", contentType: ct, partName: part.partName, size: part.size || 0 });
   if (isAttachment && part.partName) {
     result.attachments.push(att());
     return result;
@@ -475,6 +478,49 @@ function extractParts(part, result = { text: "", html: "", attachments: [] }) {
   }
   for (const sub of part.parts || []) extractParts(sub, result);
   return result;
+}
+
+/**
+ * A parameter of the first header value (e.g. filename of Content-Disposition):
+ * RFC 2231 param*= (charset'lang'%XX) and param*0= continuations win over plain param=.
+ */
+function headerParam(values, param) {
+  const v = values?.[0];
+  if (!v) return "";
+  const re = /\s*;\s*([^=\s;]+)\s*=\s*("(?:[^"\\]|\\.)*"|[^;]*)/y;
+  re.lastIndex = v.indexOf(";");
+  if (re.lastIndex < 0) return "";
+  let plain = "";
+  const pieces = []; // [index, value, percent-encoded]
+  for (let m; (m = re.exec(v));) {
+    const key = m[1].toLowerCase();
+    let val = m[2].trim();
+    if (val.startsWith('"')) val = val.slice(1, -1).replace(/\\(.)/g, "$1");
+    if (key === param) plain = val;
+    else if (key === param + "*") pieces.push([0, val, true]);
+    else {
+      const c = key.match(/^([^*]+)\*(\d+)(\*?)$/);
+      if (c && c[1] === param) pieces.push([Number(c[2]), val, c[3] === "*"]);
+    }
+  }
+  if (!pieces.length) return plain;
+  pieces.sort((a, b) => a[0] - b[0]);
+  let charset = "utf-8";
+  const bytes = [];
+  pieces.forEach(([, val, enc], i) => {
+    if (enc && i === 0) {
+      const m = val.match(/^([^']*)'[^']*'(.*)$/);
+      if (m) [charset, val] = [m[1] || charset, m[2]];
+    }
+    if (!enc) return bytes.push(...new TextEncoder().encode(val));
+    for (let j = 0; j < val.length; j++) {
+      const hex = val[j] === "%" && /^[0-9a-f]{2}$/i.test(val.slice(j + 1, j + 3));
+      if (hex) { bytes.push(parseInt(val.slice(j + 1, j + 3), 16)); j += 2; } else bytes.push(...new TextEncoder().encode(val[j]));
+    }
+  });
+  let dec;
+  try { dec = new TextDecoder(charset); } catch { dec = new TextDecoder(); }
+  return dec.decode(new Uint8Array(bytes));
 }
 
 /** Walk a paged MessageList; stop at limit+1 matches (proving hasMore) and abort the list. */
@@ -655,7 +701,7 @@ function drain() {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { handle, changed, toBackendServer, fromBackendServer, formatMessage, extractParts, headerBlock, buildThreadIds, normalizeSubject, setPort: (p) => { port = p; } };
+  module.exports = { handle, changed, toBackendServer, fromBackendServer, formatMessage, extractParts, headerParam, headerBlock, buildThreadIds, normalizeSubject, setPort: (p) => { port = p; } };
 } else {
   listen();
   connect();
