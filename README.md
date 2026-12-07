@@ -275,7 +275,8 @@ lazythunder download 95 1.3 --out receipt.pdf
 ```
 
 - A search line: `id`, `date`, `from`, `to`, `cc`, `subject`, `folder` (folder id), `messageId`
-  and `hasAttachments` (pictures embedded in the HTML don't count).
+  and `hasAttachments` (pictures embedded in the HTML don't count). Copies of one mail, in one
+  folder or several, have their own `id` but share `messageId`.
 - `read` gives the same fields plus `text`, `html` and `attachments`: `part`, `name`, `type`,
   `size`. Inline parts count too, including those named only by `filename=` or `name=`, as
   Stripe and Link receipts do. `part` is what `download` takes.
@@ -283,7 +284,7 @@ lazythunder download 95 1.3 --out receipt.pdf
   doesn't match part of an address). `--folder` takes an id such as
   `account3://INBOX/Kvitteringer`, the `folder` of any result.
 - `--since` and `--until` take RFC 3339, `YYYY-MM-DD`, `today`, `yesterday` or `7d`, `2w`,
-  `3m`, `1y`; an `--until` date includes that day.
+  `3m`, `1y`; `--until` with a date, `today` or `yesterday` includes that day.
 - `--limit` defaults to 50. With more matches than that, stderr says so: narrow the search or
   raise the limit, since which messages are left out is up to Thunderbird.
 

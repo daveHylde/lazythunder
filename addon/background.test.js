@@ -122,6 +122,20 @@ test("extractParts lists inline and filename-only parts with their header name",
   ]);
 });
 
+test("headerParam: RFC 2231 charsets and continuations, quoted values", () => {
+  const h = (v, p = "filename") => bg.headerParam([v], p);
+  // a Proshop invoice: Thunderbird gives this part no name
+  assert.equal(h("application/octet-stream;\r\n\tname*=iso-8859-1''Vilk%E5r%20og%20betingelser.pdf", "name"), "Vilkår og betingelser.pdf");
+  assert.equal(h(`attachment; filename="fb.pdf"; filename*=UTF-8''Kvittering%20%C3%A5.pdf`), "Kvittering å.pdf");
+  assert.equal(h("attachment; filename*0*=UTF-8''%C3; filename*1*=%A5.pdf"), "å.pdf");
+  assert.equal(h(`inline; filename*1="b.pdf"; filename*0="a"`), "ab.pdf");
+  assert.equal(h(`application/pdf; x="a; name=evil"; name="good.pdf"`, "name"), "good.pdf");
+  assert.equal(h(`inline; filename="a \\"q\\".pdf"`), 'a "q".pdf');
+  assert.equal(h("attachment; filename=plain.pdf"), "plain.pdf");
+  assert.equal(h("inline; filename=x.pdf", "name"), "");
+  assert.equal(bg.headerParam(undefined, "name"), "");
+});
+
 test("thread ids from References / In-Reply-To / Message-ID", () => {
   const ids = bg.buildThreadIds("Message-ID: <c@x>\r\nReferences: <a@x>\r\n <b@x>\r\nIn-Reply-To: <b@x>\r\n\r\n");
   assert.deepEqual([...ids], ["a@x", "b@x", "c@x"]);

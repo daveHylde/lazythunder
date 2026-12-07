@@ -20,6 +20,7 @@ type fake struct {
 	opts      tb.SearchOpts
 	page      tb.Page
 	atts      map[int][]tb.Attachment
+	attErr    map[int]error
 	full      tb.FullMessage
 	readID    int
 	dl        []string
@@ -31,7 +32,7 @@ func (f *fake) Search(_ context.Context, q string, o tb.SearchOpts) (tb.Page, er
 	return f.page, nil
 }
 func (f *fake) Attachments(_ context.Context, id int) ([]tb.Attachment, error) {
-	return f.atts[id], nil
+	return f.atts[id], f.attErr[id]
 }
 func (f *fake) Read(_ context.Context, id int) (tb.FullMessage, error) {
 	f.readID = id
@@ -149,6 +150,28 @@ func TestSearchOutput(t *testing.T) {
 	}
 	if cc, ok := first["cc"].([]any); !ok || len(cc) != 0 {
 		t.Errorf("cc should be an empty array, got %v", first["cc"])
+	}
+}
+
+func TestUntilNamedDayIncluded(t *testing.T) {
+	now := time.Now()
+	tomorrow := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, time.Local).Format(time.RFC3339)
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local).Format(time.RFC3339)
+	for until, want := range map[string]string{"today": tomorrow, "Yesterday": today, "7d": "7d", "": ""} {
+		f := &fake{}
+		run(t, f, "search", "--until", until)
+		if f.opts.Until != want {
+			t.Errorf("--until %q gave %q, want %q", until, f.opts.Until, want)
+		}
+	}
+}
+
+func TestSearchAttachmentLookupFailureWarns(t *testing.T) {
+	f := &fake{page: tb.Page{Messages: []tb.Message{msg(1, 1, "a"), msg(2, 2, "b")}},
+		attErr: map[int]error{2: errors.New("Message not found: 2")}}
+	code, stdout, stderr := run(t, f, "search")
+	if code != 0 || strings.Count(stdout, "\n") != 2 || !strings.Contains(stderr, "Message not found: 2") {
+		t.Errorf("code %d stdout %q stderr %q", code, stdout, stderr)
 	}
 }
 

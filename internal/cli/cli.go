@@ -112,7 +112,7 @@ func dispatch(ctx context.Context, m Mail, cmd string, args []string, stdout, st
 				return usageError{err}
 			}
 		}
-		o.Until = inclusive(o.Until)
+		o.Until = inclusive(o.Until, time.Now())
 		return search(ctx, m, cmd, query, o, stdout, stderr)
 	case "read":
 		if len(pos) != 1 {
@@ -136,7 +136,7 @@ func dispatch(ctx context.Context, m Mail, cmd string, args []string, stdout, st
 }
 
 // parse parses flags anywhere among the positional arguments (flag stops at
-// the first one); everything after "--" is positional.
+// the first one).
 func parse(fs *flag.FlagSet, args []string) (pos []string, err error) {
 	for {
 		if err := fs.Parse(args); err != nil {
@@ -145,9 +145,6 @@ func parse(fs *flag.FlagSet, args []string) (pos []string, err error) {
 		rest := fs.Args()
 		if len(rest) == 0 {
 			return pos, nil
-		}
-		if n := len(args) - len(rest); n > 0 && args[n-1] == "--" {
-			return append(pos, rest...), nil
 		}
 		pos, args = append(pos, rest[0]), rest[1:]
 	}
@@ -163,14 +160,14 @@ func msgID(s string) (int, error) {
 
 var plainDate = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 
-// inclusive turns an --until date into the next local midnight, so the day
-// itself is searched; other forms pass through.
-func inclusive(until string) string {
-	s := strings.TrimSpace(until)
-	if !plainDate.MatchString(s) {
+// inclusive turns an --until day (a date, today, yesterday) into the next
+// local midnight, so the day itself is searched; other forms pass through.
+func inclusive(until string, now time.Time) string {
+	s := strings.ToLower(strings.TrimSpace(until))
+	if !plainDate.MatchString(s) && s != "today" && s != "yesterday" {
 		return until
 	}
-	t, err := time.ParseInLocation("2006-01-02", s, time.Local)
+	t, err := tb.ParseDate(s, now)
 	if err != nil {
 		return until
 	}
@@ -239,8 +236,10 @@ func search(ctx context.Context, m Mail, cmd, query string, o tb.SearchOpts, std
 		}()
 	}
 	wg.Wait()
-	if err := errors.Join(errs...); err != nil {
-		return err
+	for i, err := range errs {
+		if err != nil { // e.g. moved since the search: still list it
+			fmt.Fprintf(stderr, "lazythunder %s: attachments of %d: %v\n", cmd, out[i].ID, err)
+		}
 	}
 	enc := json.NewEncoder(stdout)
 	enc.SetEscapeHTML(false)

@@ -480,25 +480,47 @@ function extractParts(part, result = { text: "", html: "", attachments: [] }) {
   return result;
 }
 
-/** A parameter of the first header value: param=, quoted, or RFC 2231 param*= / param*0= continuations. */
+/**
+ * A parameter of the first header value (e.g. filename of Content-Disposition):
+ * RFC 2231 param*= (charset'lang'%XX) and param*0= continuations win over plain param=.
+ */
 function headerParam(values, param) {
   const v = values?.[0];
   if (!v) return "";
-  const re = new RegExp(`;\\s*${param}(\\*\\d+)?(\\*)?\\s*=\\s*("(?:[^"\\\\]|\\\\.)*"|[^;]*)`, "gi");
-  const pieces = [];
-  for (const [, idx, ext, raw] of v.matchAll(re)) {
-    let s = raw.trim();
-    if (s.startsWith('"')) s = s.slice(1, -1).replace(/\\(.)/g, "$1");
-    if (ext) { // charset'lang'percent-encoded
-      const m = s.match(/^([^']*)'[^']*'(.*)$/);
-      try { s = decodeURIComponent(m ? m[2] : s); } catch { /* keep as is */ }
+  const re = /\s*;\s*([^=\s;]+)\s*=\s*("(?:[^"\\]|\\.)*"|[^;]*)/y;
+  re.lastIndex = v.indexOf(";");
+  if (re.lastIndex < 0) return "";
+  let plain = "";
+  const pieces = []; // [index, value, percent-encoded]
+  for (let m; (m = re.exec(v));) {
+    const key = m[1].toLowerCase();
+    let val = m[2].trim();
+    if (val.startsWith('"')) val = val.slice(1, -1).replace(/\\(.)/g, "$1");
+    if (key === param) plain = val;
+    else if (key === param + "*") pieces.push([0, val, true]);
+    else {
+      const c = key.match(/^([^*]+)\*(\d+)(\*?)$/);
+      if (c && c[1] === param) pieces.push([Number(c[2]), val, c[3] === "*"]);
     }
-    pieces.push([idx ? Number(idx.slice(1)) : -1, s]);
   }
-  if (!pieces.length) return "";
-  const plain = pieces.find(([i]) => i < 0);
-  const parts = pieces.filter(([i]) => i >= 0).sort((a, b) => a[0] - b[0]);
-  return parts.length ? parts.map(([, s]) => s).join("") : plain[1];
+  if (!pieces.length) return plain;
+  pieces.sort((a, b) => a[0] - b[0]);
+  let charset = "utf-8";
+  const bytes = [];
+  pieces.forEach(([, val, enc], i) => {
+    if (enc && i === 0) {
+      const m = val.match(/^([^']*)'[^']*'(.*)$/);
+      if (m) [charset, val] = [m[1] || charset, m[2]];
+    }
+    if (!enc) return bytes.push(...new TextEncoder().encode(val));
+    for (let j = 0; j < val.length; j++) {
+      const hex = val[j] === "%" && /^[0-9a-f]{2}$/i.test(val.slice(j + 1, j + 3));
+      if (hex) { bytes.push(parseInt(val.slice(j + 1, j + 3), 16)); j += 2; } else bytes.push(...new TextEncoder().encode(val[j]));
+    }
+  });
+  let dec;
+  try { dec = new TextDecoder(charset); } catch { dec = new TextDecoder(); }
+  return dec.decode(new Uint8Array(bytes));
 }
 
 /** Walk a paged MessageList; stop at limit+1 matches (proving hasMore) and abort the list. */
@@ -679,7 +701,7 @@ function drain() {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { handle, changed, toBackendServer, fromBackendServer, formatMessage, extractParts, headerBlock, buildThreadIds, normalizeSubject, setPort: (p) => { port = p; } };
+  module.exports = { handle, changed, toBackendServer, fromBackendServer, formatMessage, extractParts, headerParam, headerBlock, buildThreadIds, normalizeSubject, setPort: (p) => { port = p; } };
 } else {
   listen();
   connect();
