@@ -18,6 +18,13 @@ globalThis.messenger = {
     get: async (id) => { if (id === 99) throw new Error("Message not found: 99"); return msg(id); },
     getRaw: async () => "Subject: Hi\r\nX-Y: \xc3\xa6\r\n\r\nbody",
     update: async (id, props) => calls.push(["update", id, props]),
+    getFull: async () => ({ contentType: "multipart/mixed", parts: [
+      { contentType: "text/html", body: "<p>receipt</p>", partName: "1.1" },
+      { contentType: "image/png", partName: "1.2", size: 4, headers: { "content-id": ["<logo@x>"] } },
+      { contentType: "application/pdf", partName: "1.3", size: 9,
+        headers: { "content-disposition": ['inline; filename="Receipt-1.pdf"'] } },
+    ] }),
+    listAttachments: async () => [],
   },
   folders: {
     getFolderInfo: async () => ({ unreadMessageCount: 7 }),
@@ -63,6 +70,49 @@ test("search exhausting all pages has no hasMore and no abort", async () => {
   assert.equal(calls[0][1].junk, undefined);
 });
 
+test("search --from a domain or address fragment matches a substring of the sender", async () => {
+  const authors = { 1: "Stripe <invoice+statements@stripe.com>", 2: "GitHub <noreply@github.com>", 3: "Link <x@STRIPE.com>", 4: "Bob <b@x>", 5: "stripe.com fan <f@y>" };
+  const orig = messenger.messages.query;
+  messenger.messages.query = async (q) => {
+    calls.push(["query", q]);
+    return { id: "L1", messages: [1, 2].map((i) => msg(i, { author: authors[i] })) };
+  };
+  const origCont = messenger.messages.continueList;
+  messenger.messages.continueList = async (id) => ({ L1: { id: "L2", messages: [3, 4].map((i) => msg(i, { author: authors[i] })) },
+    L2: { id: null, messages: [msg(5, { author: authors[5] })] } })[id];
+  try {
+    for (const [from, ids] of [["stripe.com", [1, 3, 5]], ["@stripe.com", [1, 3]], ["github.com", [2]]]) {
+      calls.length = 0;
+      const r = await bg.handle({ id: 11, op: "search", params: { from, limit: 10 } });
+      assert.equal(r.ok, true, r.error);
+      assert.deepEqual(r.data.messages.map((m) => m.id), ids, from);
+      assert.equal(calls[0][1].author, undefined, "a fragment Thunderbird would match as a whole address is filtered here");
+    }
+    calls.length = 0;
+    const r = await bg.handle({ id: 12, op: "search", params: { from: "stripe.com", limit: 1 } });
+    assert.deepEqual(r.data.messages.map((m) => m.id), [1]);
+    assert.equal(r.data.hasMore, true);
+    // names and whole addresses still go to Thunderbird's own author match
+    for (const from of ["github", "noreply@github.com", "GitHub <noreply@github.com>"]) {
+      calls.length = 0;
+      await bg.handle({ id: 13, op: "search", params: { from, limit: 10 } });
+      assert.equal(calls[0][1].author, from);
+    }
+  } finally {
+    messenger.messages.query = orig;
+    messenger.messages.continueList = origCont;
+  }
+});
+
+test("attachments come from the same part walk as read, with content ids", async () => {
+  const r = await bg.handle({ id: 14, op: "attachments", params: { id: 1 } });
+  assert.equal(r.ok, true, r.error);
+  assert.deepEqual(r.data, [
+    { name: "unnamed", contentType: "image/png", partName: "1.2", size: 4, contentId: "<logo@x>" },
+    { name: "Receipt-1.pdf", contentType: "application/pdf", partName: "1.3", size: 9, contentId: "" },
+  ]);
+});
+
 test("errors carry codes", async () => {
   assert.equal((await bg.handle({ id: 3, op: "nope" })).code, "UNKNOWN_OP");
   assert.equal((await bg.handle({ id: 4, op: "read", params: { id: "x" } })).code, "INVALID_ARGS");
@@ -97,7 +147,7 @@ test("extractParts splits text, html, attachments", () => {
     { contentType: "text/html", body: "<b>h</b>", partName: "1.2" },
     { contentType: "application/pdf", name: "a.pdf", partName: "1.3", size: 9 },
   ] });
-  assert.deepEqual(p, { text: "t", html: "<b>h</b>", attachments: [{ name: "a.pdf", contentType: "application/pdf", partName: "1.3", size: 9 }] });
+  assert.deepEqual(p, { text: "t", html: "<b>h</b>", attachments: [{ name: "a.pdf", contentType: "application/pdf", partName: "1.3", size: 9, contentId: "" }] });
 });
 
 test("extractParts lists inline and filename-only parts with their header name", () => {
@@ -122,6 +172,20 @@ test("extractParts lists inline and filename-only parts with their header name",
   ]);
 });
 
+test("extractParts keeps the first named text/plain and text/html part as body", () => {
+  const p = bg.extractParts({ contentType: "multipart/mixed", parts: [
+    { contentType: "multipart/alternative", partName: "1.1", parts: [
+      { contentType: "text/plain", body: "t", partName: "1.1.1", headers: { "content-type": ['text/plain; name="body.txt"'] } },
+      { contentType: "text/html", body: "<b>h</b>", partName: "1.1.2", name: "filenamehtml" },
+    ] },
+    { contentType: "text/html", body: "<p>2</p>", partName: "1.2", name: "second.html" },
+    { contentType: "text/plain", body: "x", partName: "1.3", headers: { "content-disposition": ['attachment; filename="a.txt"'] } },
+  ] });
+  assert.equal(p.text, "t");
+  assert.equal(p.html, "<b>h</b>");
+  assert.deepEqual(p.attachments.map((a) => [a.partName, a.name]), [["1.2", "second.html"], ["1.3", "a.txt"]]);
+});
+
 test("headerParam: RFC 2231 charsets and continuations, quoted values", () => {
   const h = (v, p = "filename") => bg.headerParam([v], p);
   // a Proshop invoice: Thunderbird gives this part no name
@@ -129,6 +193,10 @@ test("headerParam: RFC 2231 charsets and continuations, quoted values", () => {
   assert.equal(h(`attachment; filename="fb.pdf"; filename*=UTF-8''Kvittering%20%C3%A5.pdf`), "Kvittering å.pdf");
   assert.equal(h("attachment; filename*0*=UTF-8''%C3; filename*1*=%A5.pdf"), "å.pdf");
   assert.equal(h(`inline; filename*1="b.pdf"; filename*0="a"`), "ab.pdf");
+  // filename*= and filename*0*= both present: one name, not two
+  assert.equal(h("attachment; filename*=UTF-8''a%C3%A5.pdf; filename*0*=UTF-8''a%C3%A5.pdf"), "aå.pdf");
+  // plain continuation pieces keep their text under a non-UTF-8 charset
+  assert.equal(h("attachment; filename*0*=iso-8859-1''Vilk%E5r; filename*1=\" og å.pdf\""), "Vilkår og å.pdf");
   assert.equal(h(`application/pdf; x="a; name=evil"; name="good.pdf"`, "name"), "good.pdf");
   assert.equal(h(`inline; filename="a \\"q\\".pdf"`), 'a "q".pdf');
   assert.equal(h("attachment; filename=plain.pdf"), "plain.pdf");

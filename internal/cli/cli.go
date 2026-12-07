@@ -188,7 +188,7 @@ type Msg struct {
 	Subject        string    `json:"subject"`
 	Folder         string    `json:"folder"`
 	MessageID      string    `json:"messageId"`
-	HasAttachments bool      `json:"hasAttachments"`
+	HasAttachments *bool     `json:"hasAttachments"` // nil (null): the lookup failed
 }
 
 func shape(m tb.Message) Msg {
@@ -232,7 +232,10 @@ func search(ctx context.Context, m Mail, cmd, query string, o tb.SearchOpts, std
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			as, err := m.Attachments(ctx, msg.ID)
-			out[i].HasAttachments, errs[i] = hasAttachments(as), err
+			if errs[i] = err; err == nil {
+				has := hasAttachments(as)
+				out[i].HasAttachments = &has
+			}
 		}()
 	}
 	wg.Wait()

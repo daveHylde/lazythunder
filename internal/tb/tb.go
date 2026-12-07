@@ -38,6 +38,8 @@ type Client struct {
 	folderOf sync.Map // gloda folder URI → add-on folder id, learned by FullText
 
 	openWindow func(context.Context, func(string)) error // nil: OpenWindow; tests stub it
+	running    func() bool                               // nil: any Thunderbird of ours runs or one is handed off to; tests stub it
+	launch     func() error                              // nil: start thunderbird --headless; tests stub it
 
 	mu   sync.Mutex
 	conn *conn
@@ -312,7 +314,7 @@ type Attachment struct {
 	ContentType string `json:"contentType"`
 	PartName    string `json:"partName"`
 	Size        int    `json:"size"`
-	ContentID   string `json:"contentId"` // only from Attachments(), for cid: references
+	ContentID   string `json:"contentId"` // for cid: references; empty when none
 }
 
 // Attachments lists a message's parts including inline ones with content ids.
@@ -332,7 +334,27 @@ func (c *Client) Download(ctx context.Context, id int, part, path string) error 
 	if err != nil {
 		return fmt.Errorf("download: %w", err)
 	}
-	return os.WriteFile(path, b, 0o600)
+	return writeAtomic(path, b)
+}
+
+// writeAtomic writes b to a temp file beside path and renames it over path,
+// so a failed write never leaves a truncated file there.
+func writeAtomic(path string, b []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), path)
+	}
+	if err != nil {
+		os.Remove(f.Name())
+	}
+	return err
 }
 
 type FullMessage struct {
@@ -824,11 +846,8 @@ func (c *Client) Ensure(ctx context.Context, progress func(string)) error {
 	if err == nil {
 		return nil
 	}
-	if h, w := thunderbirdPIDs(); len(h)+len(w) == 0 && !handingOff() { // not pgrep: it matches zombies
-		progress("starting thunderbird --headless")
-		if err := spawn("thunderbird", "--headless"); err != nil {
-			return fmt.Errorf("start thunderbird: %w", err)
-		}
+	if err := c.startHeadless(progress); err != nil {
+		return err
 	}
 	progress("waiting for the Thunderbird add-on to connect (up to 60s)")
 	deadline := time.Now().Add(60 * time.Second)
@@ -843,6 +862,41 @@ func (c *Client) Ensure(ctx context.Context, progress func(string)) error {
 		}
 	}
 	return fmt.Errorf("Thunderbird not reachable: %w (is the add-on installed? run `lazythunder install`)", err)
+}
+
+// startHeadless starts Thunderbird headless unless one runs, holding a lock
+// file so concurrent lazythunder processes don't both start one.
+func (c *Client) startHeadless(progress func(string)) error {
+	running, launch := c.running, c.launch
+	if running == nil {
+		running = func() bool {
+			h, w := thunderbirdPIDs() // not pgrep: it matches zombies
+			return len(h)+len(w) > 0 || handingOff()
+		}
+	}
+	if launch == nil {
+		launch = func() error { return spawn("thunderbird", "--headless") }
+	}
+	dir := filepath.Join(stateDir(), "lazythunder")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	lock, err := os.OpenFile(filepath.Join(dir, "start.lock"), os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		return err
+	}
+	defer lock.Close() // releases the lock
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		return err
+	}
+	if running() {
+		return nil
+	}
+	progress("starting thunderbird --headless")
+	if err := launch(); err != nil {
+		return fmt.Errorf("start thunderbird: %w", err)
+	}
+	return nil
 }
 
 // spawn starts a long-lived daemon detached from our session, logging to the state dir.
