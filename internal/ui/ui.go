@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"maps"
 	"os/signal"
 	"slices"
 	"strings"
@@ -1307,8 +1308,8 @@ func (m Model) keyMessageActions(s string, passthrough tea.Cmd) (tea.Model, tea.
 		return m.openMovePicker(acct)
 	case "r", "R", "f":
 		kind := map[string]tb.DraftKind{"r": tb.Reply, "R": tb.ReplyAll, "f": tb.Forward}[s]
-		// From only tells the agent whose tone to write in: it is not sent, as
-		// Thunderbird picks the sender of a reply or forward itself
+		// From is sent for every kind: it pins the sender shown in the editor;
+		// replyIdentity mirrors the add-on's Thunderbird default for it
 		d := tb.Draft{Kind: kind, ReplyTo: x.ID, From: m.replyIdentity(x)}
 		if kind == tb.Forward {
 			return m.startCompose(d)
@@ -1546,13 +1547,25 @@ func (m Model) defaultIdentity() string {
 	return ""
 }
 
-// replyIdentity is the identity Thunderbird replies to or forwards x from: the
-// one of x's account it was addressed to (To or Cc), else the account's first.
+// replyIdentity mirrors the add-on's receivingIdentity: the identity of x's own
+// account the message was addressed to (To or Cc), else any identity it was
+// addressed to (mail moved out of its account, Local Folders), else the
+// selected account's first.
 func (m Model) replyIdentity(x tb.Message) string {
+	addrs := slices.Concat(x.Recipients, x.CcList)
 	for _, id := range m.accounts[x.Folder.AccountID].Identities {
-		for _, r := range slices.Concat(x.Recipients, x.CcList) {
+		for _, r := range addrs {
 			if bg.AddrOf(r) == strings.ToLower(id.Email) {
 				return id.Email
+			}
+		}
+	}
+	for _, acct := range slices.Sorted(maps.Keys(m.accounts)) { // deterministic across accounts
+		for _, id := range m.accounts[acct].Identities {
+			for _, r := range addrs {
+				if bg.AddrOf(r) == strings.ToLower(id.Email) {
+					return id.Email
+				}
 			}
 		}
 	}

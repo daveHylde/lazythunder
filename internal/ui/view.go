@@ -350,6 +350,7 @@ func (m Model) draftLines(w int) []string {
 		}
 		head = append(head, "Subject: "+d.Subject)
 	} else {
+		head = append(head, "From: "+d.From) // the sending identity, editable in the editor like the headers below
 		head = append(head, strings.Split(m.draftCtx, "\n")...)
 		if d.Kind == tb.Forward {
 			head = append(head, "Forward to: "+d.To)

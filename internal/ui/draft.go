@@ -27,6 +27,7 @@ func renderDraft(d tb.Draft, ctx string) string {
 		fmt.Fprintf(&b, "To: %s\nCc: %s\nBcc: %s\n", d.To, d.Cc, d.Bcc)
 	default:
 		b.WriteString("# Thunderbird sets the subject and quotes the original below your text; with To: empty it picks the recipients too.\n")
+		b.WriteString("# From: is the sending identity; change it to send from another account.\n")
 		fmt.Fprintf(&b, "To: %s\nCc: %s\nBcc: %s\n", d.To, d.Cc, d.Bcc)
 	}
 	b.WriteString(separator + "\n" + d.Body)

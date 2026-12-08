@@ -54,7 +54,7 @@ var tools = []map[string]any{
 		"kind":       map[string]any{"type": "string", "enum": []string{"new", "reply", "reply_all", "forward"}},
 		"message_id": num,
 		"to":         str, "cc": str, "subject": str,
-		"from": map[string]any{"type": "string", "description": "identity email to send from (new emails)"},
+		"from": map[string]any{"type": "string", "description": "identity email to send from (sent for every kind; leave out on replies and forwards to use the identity the message was addressed to)"},
 		"body": str,
 		"note": map[string]any{"type": "string", "description": "tone · length (reason) used, e.g. \"friendly · medium (sender long, bias short)\""},
 	}, "kind", "body"),

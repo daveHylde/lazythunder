@@ -42,3 +42,19 @@ func TestDraftMissingTo(t *testing.T) {
 		t.Fatal("forward without To accepted")
 	}
 }
+
+func TestReplyIdentityFallsBackAcrossAccounts(t *testing.T) {
+	m := Model{accounts: map[string]tb.Account{
+		"a1": {ID: "a1", Identities: []tb.Identity{{Email: "me@work.no"}}},
+		"a2": {ID: "a2", Identities: []tb.Identity{{Email: "me@home.no"}}},
+	}, view: listView{accountID: "a1"}}
+	addr := func(to ...string) tb.Message {
+		return tb.Message{Folder: tb.FolderRef{AccountID: "a1"}, Recipients: to}
+	}
+	if got := m.replyIdentity(addr("Bo <bo@x.no>")); got != "me@work.no" {
+		t.Errorf("own account first: got %q", got)
+	}
+	if got := m.replyIdentity(addr("Me Home <me@home.no>")); got != "me@home.no" {
+		t.Errorf("addressed to another account: got %q", got)
+	}
+}
