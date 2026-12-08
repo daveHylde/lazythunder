@@ -212,7 +212,7 @@ const OPS = {
     switch (p.kind) {
       case "new":
         tab = await api.compose.beginNew(null, prune({
-          to: list(p.to, "to"), cc: list(p.cc, "cc"), subject: p.subject ?? "",
+          to: list(p.to, "to"), cc: list(p.cc, "cc"), bcc: list(p.bcc, "bcc"), subject: p.subject ?? "",
           isPlainText: true, plainTextBody: body, identityId,
         }));
         break;
@@ -222,7 +222,12 @@ const OPS = {
         // Open the native reply so Thunderbird builds the quotation, then prepend our text;
         // a body passed to beginReply would replace the quote.
         tab = await api.compose.beginReply(id, p.kind === "replyAll" ? "replyToAll" : "replyToSender", prune({ identityId }));
+        // A given To replaces Thunderbird's recipients, Cc too (an empty one clears it).
+        const recipients = prune({
+          to: list(p.to, "to"), cc: p.to ? list(p.cc, "cc") ?? [] : undefined, bcc: list(p.bcc, "bcc"),
+        });
         try {
+          if (Object.keys(recipients).length) await api.compose.setComposeDetails(tab.id, recipients);
           await api.tabs.executeScript(tab.id, { code: DROP_SIGNATURE });
           await prependReply(tab.id, body);
         } catch (e) {
@@ -233,7 +238,7 @@ const OPS = {
       }
       case "forward":
         tab = await api.compose.beginForward(msgId(p.replyTo), "forwardAsAttachment", prune({
-          to: list(p.to, "to"), cc: list(p.cc, "cc"), isPlainText: true, plainTextBody: body, identityId,
+          to: list(p.to, "to"), cc: list(p.cc, "cc"), bcc: list(p.bcc, "bcc"), isPlainText: true, plainTextBody: body, identityId,
         }));
         break;
       default:

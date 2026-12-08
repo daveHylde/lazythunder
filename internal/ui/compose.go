@@ -7,6 +7,7 @@ package ui
 
 import (
 	"fmt"
+	"net/mail"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/cursor"
@@ -33,6 +34,12 @@ type (
 	originalMsg struct {
 		gen int
 		x   tb.FullMessage
+		err error
+	}
+	// replyHeadersMsg has the headers of the message the reply opened at gen answers.
+	replyHeadersMsg struct {
+		gen int
+		h   mail.Header
 		err error
 	}
 	saveDraftMsg struct{ gen int } // "Save to Drafts?" answered y
@@ -166,6 +173,43 @@ func composeRows(in textarea.Model) int {
 		}
 	}
 	return max(1, n)
+}
+
+// startReply composes reply d and reads the headers of the message it
+// answers, to fill in the recipients Thunderbird would pick (prefillReply).
+// Without AI the editor opens once they are in.
+func (m Model) startReply(d tb.Draft) (tea.Model, tea.Cmd) {
+	m, load := m.openDraft(d, "")
+	m.awaitRcpts = true
+	c, ctx, gen := m.c, m.ctx, m.draftGen
+	return m, tea.Batch(load, func() tea.Msg {
+		h, err := c.Headers(ctx, d.ReplyTo)
+		return replyHeadersMsg{gen, h, err}
+	})
+}
+
+// prefillReply fills in the open reply's recipients. Unreadable headers
+// leave To empty: Thunderbird then picks the recipients when it is sent.
+func (m Model) prefillReply(msg replyHeadersMsg) (tea.Model, tea.Cmd) {
+	if msg.gen != m.draftGen || m.draft == nil || !m.awaitRcpts {
+		return m, nil
+	}
+	if msg.err == nil && len(m.accounts) > 0 { // without them our own address would land in To
+		var own []string
+		for _, a := range m.accounts {
+			for _, id := range a.Identities {
+				own = append(own, id.Email)
+			}
+		}
+		d := *m.draft
+		d.To, d.Cc = tb.ReplyRecipients(msg.h, d.Kind == tb.ReplyAll, own)
+		m.draft = &d
+	}
+	if !m.ag.Enabled() {
+		return m, m.edit() // clears awaitRcpts
+	}
+	m.awaitRcpts = false
+	return m, nil
 }
 
 // startCompose opens compose mode; without AI it goes straight to $EDITOR.
@@ -339,7 +383,10 @@ func (m Model) applyRevision(msg revisedMsg) (tea.Model, tea.Cmd) {
 	}
 	d := *m.draft
 	m.draftUndo, m.draftAsks = append(m.draftUndo, d), append(m.draftAsks, msg.ask)
-	d.Subject, d.To, d.Cc, d.Body = msg.r.Subject, msg.r.To, msg.r.Cc, msg.r.Body
+	if d.Kind == tb.NewMail || d.Kind == tb.Forward { // a reply's recipients may have been filled in meanwhile
+		d.Subject, d.To, d.Cc = msg.r.Subject, msg.r.To, msg.r.Cc
+	}
+	d.Body = msg.r.Body
 	m.draft, m.draftNote = &d, msg.r.Note
 	m.draftChat = append(m.draftChat, fmt.Sprintf("✦ %s (v%d)", msg.r.Note, m.version()))
 	if m.compose.Placeholder != "" {

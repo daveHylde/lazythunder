@@ -345,11 +345,22 @@ func (m Model) draftLines(w int) []string {
 		if d.Cc != "" {
 			head = append(head, "Cc: "+d.Cc)
 		}
+		if d.Bcc != "" {
+			head = append(head, "Bcc: "+d.Bcc)
+		}
 		head = append(head, "Subject: "+d.Subject)
 	} else {
 		head = append(head, strings.Split(m.draftCtx, "\n")...)
 		if d.Kind == tb.Forward {
 			head = append(head, "Forward to: "+d.To)
+		} else if d.To != "" {
+			head = append(head, "To: "+d.To)
+		}
+		if d.Cc != "" {
+			head = append(head, "Cc: "+d.Cc)
+		}
+		if d.Bcc != "" {
+			head = append(head, "Bcc: "+d.Bcc)
 		}
 	}
 	for i := range head {

@@ -134,6 +134,7 @@ type Model struct {
 	draftFile      string          // edited file kept after a parse error so the text isn't lost
 	submitting     bool            // a save/send is in flight
 	draftGen       int             // bumped per opened draft: a late revision can't land on another one
+	awaitRcpts     bool            // a reply's recipients are being read; an edit before they arrive keeps its own
 	draftUndo      []tb.Draft      // versions before each revision or edit (ctrl+z restores)
 	draftAsks      []string        // the instruction behind each version in draftUndo, sent as history
 	draftChat      []string        // compose column: "you: …" and "✦ …" notes, never the draft itself
@@ -787,6 +788,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.applyRevision(msg)
 	case originalMsg:
 		return m.setOriginal(msg), nil
+	case replyHeadersMsg:
+		return m.prefillReply(msg)
 	case saveDraftMsg:
 		if msg.gen != m.draftGen || m.draft == nil {
 			return m, nil
@@ -1306,7 +1309,11 @@ func (m Model) keyMessageActions(s string, passthrough tea.Cmd) (tea.Model, tea.
 		kind := map[string]tb.DraftKind{"r": tb.Reply, "R": tb.ReplyAll, "f": tb.Forward}[s]
 		// From only tells the agent whose tone to write in: it is not sent, as
 		// Thunderbird picks the sender of a reply or forward itself
-		return m.startCompose(tb.Draft{Kind: kind, ReplyTo: x.ID, From: m.replyIdentity(x)})
+		d := tb.Draft{Kind: kind, ReplyTo: x.ID, From: m.replyIdentity(x)}
+		if kind == tb.Forward {
+			return m.startCompose(d)
+		}
+		return m.startReply(d)
 	case "o":
 		if m.full == nil || m.full.ID != x.ID {
 			m.status = "open the message first"
@@ -1455,9 +1462,10 @@ func (m Model) closeDraft() (Model, tea.Cmd) {
 
 // edit opens the draft in $VISUAL/$EDITOR, reusing a file that failed to parse.
 func (m *Model) edit() tea.Cmd {
+	m.awaitRcpts = false
 	path := m.draftFile
 	if path == "" {
-		f, err := os.CreateTemp("", "lazythunder-*.eml.txt")
+		f, err := os.CreateTemp("", "lazythunder-*.eml") // editors take .eml as mail: Vim's filetype=mail
 		if err != nil {
 			m.err = err.Error()
 			return nil

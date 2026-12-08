@@ -97,8 +97,8 @@ func TestComposeReplyWritesAndRevises(t *testing.T) {
 	m.full = &full
 
 	m, cmd := pressCmd(t, m, "r")
-	if cmd != nil || m.mode != mDraft || !m.compose.Focused() || m.draft.Kind != tb.Reply || m.version() != 0 {
-		t.Fatalf("r: cmd %v mode %d focused %v draft %+v", cmd != nil, m.mode, m.compose.Focused(), m.draft)
+	if _, ok := run(t, cmd).(replyHeadersMsg); !ok || m.mode != mDraft || !m.compose.Focused() || m.draft.Kind != tb.Reply || m.version() != 0 {
+		t.Fatalf("r: mode %d focused %v draft %+v (only the recipients to read)", m.mode, m.compose.Focused(), m.draft)
 	}
 	if m.draft.From != "me@work.no" {
 		t.Errorf("reply from %q: want the identity of the message's account, whose tone the agent writes in", m.draft.From)
@@ -377,8 +377,8 @@ func TestComposeReplyShowsOriginalAbove(t *testing.T) {
 	full.Parts.Text = strings.Join(body, "\n")
 	m.full = &full
 	m, cmd := pressCmd(t, m, "r")
-	if cmd != nil {
-		t.Fatal("the open message is the original: nothing to load")
+	if _, ok := run(t, cmd).(replyHeadersMsg); !ok {
+		t.Fatal("the open message is the original: only the recipients to read")
 	}
 	v := screen(m)
 	for _, want := range []string{"From: Alice <alice@x.no>", "Date: ", "Subject: Hello", "orig-01|"} {
@@ -441,7 +441,9 @@ func TestComposeReplyLoadsOriginal(t *testing.T) {
 	if rowOf(m, "[2] Reply") != 2 {
 		t.Fatalf("until it loads the editor has the full height:\n%s", screen(m))
 	}
-	m, _ = update(m, run(t, cmd))
+	for _, msg := range runAll(t, cmd) {
+		m, _ = update(m, msg)
+	}
 	if rowOf(m, "Original") != 2 || !strings.Contains(screen(m), "Can we meet?") {
 		t.Fatalf("loaded original on top:\n%s", screen(m))
 	}

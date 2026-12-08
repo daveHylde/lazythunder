@@ -238,6 +238,22 @@ func run(t *testing.T, cmd tea.Cmd) tea.Msg {
 	return nil
 }
 
+// runAll runs cmd, and each command of a batch it returns, for their messages.
+func runAll(t *testing.T, cmd tea.Cmd) []tea.Msg {
+	t.Helper()
+	msg := run(t, cmd)
+	if _, ok := msg.(tea.BatchMsg); !ok {
+		return []tea.Msg{msg}
+	}
+	var out []tea.Msg
+	for _, c := range subCmds(t, msg) {
+		if c != nil {
+			out = append(out, runAll(t, c)...)
+		}
+	}
+	return out
+}
+
 // subCmds unpacks a tea.Batch or tea.Sequence message into its commands.
 func subCmds(t *testing.T, msg tea.Msg) []tea.Cmd {
 	t.Helper()

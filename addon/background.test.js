@@ -317,6 +317,12 @@ test("a reply drops the signature Thunderbird put in, then puts the body above t
     new Function("document", calls[1][2].code)({ querySelectorAll: (s) => { selector = s; return [sig]; } });
     assert.equal(selector, "body > .moz-signature");
     assert.deepEqual(removed, ["BR", "DIV"]);
+
+    // Edited recipients replace Thunderbird's before the body goes in; an empty Cc clears it.
+    calls.length = 0;
+    const r2 = await bg.handle({ id: 15, op: "submit", params: { kind: "replyAll", replyTo: 1, to: "a@x, B <b@x>", cc: "", bcc: "c@x", body: "Hi" } });
+    assert.equal(r2.ok, true, r2.error);
+    assert.deepEqual(calls[1], ["set", 44, { to: ["a@x, B <b@x>"], cc: [], bcc: ["c@x"] }]);
   } finally {
     delete api.compose.beginReply;
     delete api.tabs.executeScript;

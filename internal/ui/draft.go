@@ -21,11 +21,12 @@ func renderDraft(d tb.Draft, ctx string) string {
 	}
 	switch d.Kind {
 	case tb.NewMail:
-		fmt.Fprintf(&b, "From: %s\nTo: %s\nCc: %s\nSubject: %s\n", d.From, d.To, d.Cc, d.Subject)
+		fmt.Fprintf(&b, "From: %s\nTo: %s\nCc: %s\nBcc: %s\nSubject: %s\n", d.From, d.To, d.Cc, d.Bcc, d.Subject)
 	case tb.Forward:
-		fmt.Fprintf(&b, "To: %s\n", d.To)
+		fmt.Fprintf(&b, "To: %s\nCc: %s\nBcc: %s\n", d.To, d.Cc, d.Bcc)
 	default:
-		b.WriteString("# Recipients and subject are set by Thunderbird; the original is quoted below your text.\n")
+		b.WriteString("# Thunderbird sets the subject and quotes the original below your text; with To: empty it picks the recipients too.\n")
+		fmt.Fprintf(&b, "To: %s\nCc: %s\nBcc: %s\n", d.To, d.Cc, d.Bcc)
 	}
 	b.WriteString(separator + "\n" + d.Body)
 	if d.Body != "" && !strings.HasSuffix(d.Body, "\n") {
@@ -59,6 +60,8 @@ func parseDraft(d tb.Draft, s string) (tb.Draft, error) {
 			d.To = v
 		case "cc":
 			d.Cc = v
+		case "bcc":
+			d.Bcc = v
 		case "subject":
 			d.Subject = v
 		}
@@ -74,6 +77,9 @@ func validDraft(d tb.Draft) error {
 	}
 	if (d.Kind == tb.NewMail || d.Kind == tb.Forward) && strings.TrimSpace(d.To) == "" {
 		return fmt.Errorf("To: is empty")
+	}
+	if strings.TrimSpace(d.To) == "" && strings.TrimSpace(d.Cc) != "" {
+		return fmt.Errorf("Cc: needs a To: (an empty To lets Thunderbird pick both)")
 	}
 	return nil
 }

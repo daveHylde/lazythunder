@@ -556,6 +556,33 @@ func TestAgentDraftQueuedBehindOpenDraft(t *testing.T) {
 	}
 }
 
+func TestReplyAllPrefillsRecipients(t *testing.T) {
+	client, h := newTestHub(t)
+	h.set("headers", map[string]any{"raw": "From: Alice <alice@x.no>\r\nTo: me@work.no, Bob <bob@x.no>\r\nCc: carol@x.no\r\n\r\n"})
+	m := loaded(t, client)
+	m, cmd := pressCmd(t, m, "R")
+	if m.draft == nil || m.draft.To != "" {
+		t.Fatalf("draft %+v", m.draft)
+	}
+	var edit tea.Cmd
+	for _, msg := range runAll(t, cmd) {
+		if _, ok := msg.(replyHeadersMsg); ok {
+			m, edit = update(m, msg)
+		}
+	}
+	if m.draft.To != "Alice <alice@x.no>, Bob <bob@x.no>" || m.draft.Cc != "carol@x.no" {
+		t.Fatalf("recipients %+v", m.draft)
+	}
+	if edit == nil || m.awaitRcpts {
+		t.Fatal("AI off: the editor opens once the recipients are in")
+	}
+	file := strings.Replace(renderDraft(*m.draft, m.draftCtx), "Bcc: \n", "Bcc: boss@x.no\n", 1)
+	m = editDraft(t, m, file+"Ja!\n")
+	if m.err != "" || m.draft.Bcc != "boss@x.no" || m.draft.To != "Alice <alice@x.no>, Bob <bob@x.no>" {
+		t.Fatalf("err %q draft %+v", m.err, m.draft)
+	}
+}
+
 func TestReplyKindsFromKeys(t *testing.T) {
 	for k, want := range map[string]tb.DraftKind{"r": tb.Reply, "R": tb.ReplyAll, "f": tb.Forward} {
 		m := press(t, loaded(t, nil), "j", "j", k)
