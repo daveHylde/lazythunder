@@ -175,7 +175,7 @@ func TestReviseDraftDefaultsToFriendly(t *testing.T) {
 }
 
 // Words from each built-in length template and the length rule.
-var lengthWords = []string{"1–3 sentences in one paragraph", "1–3 short paragraphs", "lists allowed", "Move it one step towards"}
+var lengthWords = []string{"1–3 sentences in one paragraph", "2–4 short paragraphs", "lists allowed", "Move it one step towards"}
 
 func TestReviseDraftUsesTheSendingIdentitysLengthBias(t *testing.T) {
 	for file, bias := range map[string]string{

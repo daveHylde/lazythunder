@@ -30,8 +30,8 @@ Body: 1–3 sentences in one paragraph.
 No intro or outro.
 Signoff.`},
 	{"length medium", `Greeting.
-Optional intro: one sentence (thanks or context).
-Body: 1–3 short paragraphs, one per point.
+Optional intro: one or two sentences (thanks or context).
+Body: 2–4 short paragraphs, one per point; each point gets the sentences it needs to be answered fully.
 Optional outro: one sentence (next step or offer).
 Signoff.`},
 	{"length long", `Greeting.
