@@ -213,7 +213,7 @@ func TestSubmitParams(t *testing.T) {
 		{"new send with from and cc", Draft{Kind: NewMail, From: "me@x", To: "a@x", Cc: "c@x", Subject: "S", Body: "B"}, true,
 			`{"body":"B","cc":"c@x","from":"me@x","kind":"new","send":true,"subject":"S","to":"a@x"}`},
 		{"reply with recipients replaces them", Draft{Kind: Reply, ReplyTo: 3, To: "x", From: "z", Subject: "s", Body: "ok"}, false,
-			`{"body":"ok","cc":"","kind":"reply","replyTo":3,"send":false,"to":"x"}`},
+			`{"body":"ok","cc":"","from":"z","kind":"reply","replyTo":3,"send":false,"to":"x"}`},
 		{"reply without To leaves Cc to Thunderbird", Draft{Kind: Reply, ReplyTo: 3, Cc: "y", Bcc: "b@x", Body: "ok"}, false,
 			`{"bcc":"b@x","body":"ok","kind":"reply","replyTo":3,"send":false}`},
 		{"reply all send", Draft{Kind: ReplyAll, ReplyTo: 4, Body: "ok"}, true,

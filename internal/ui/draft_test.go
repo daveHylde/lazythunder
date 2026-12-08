@@ -17,6 +17,14 @@ func TestDraftRoundTrip(t *testing.T) {
 	}
 }
 
+func TestDraftReplyShowsFrom(t *testing.T) {
+	d := tb.Draft{Kind: tb.Reply, ReplyTo: 7, From: "me@x.no", Body: "Hei"}
+	out, err := parseDraft(tb.Draft{Kind: tb.Reply, ReplyTo: 7}, renderDraft(d, ""))
+	if err != nil || out.From != "me@x.no" || out.Body != "Hei\n" {
+		t.Fatalf("got %+v, %v", out, err)
+	}
+}
+
 func TestDraftReplyIgnoresHeadersAndNeedsBody(t *testing.T) {
 	d := tb.Draft{Kind: tb.Reply, ReplyTo: 7}
 	if _, err := parseDraft(d, renderDraft(d, "")); err == nil {

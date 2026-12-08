@@ -425,7 +425,7 @@ func TestReplyDraftSave(t *testing.T) {
 		t.Fatal("draft discarded while saving")
 	}
 	sub := run(t, cmd).(submittedMsg)
-	wantCalls(t, h, `submit {"body":"Takk!\n","kind":"reply","replyTo":1,"send":false}`)
+	wantCalls(t, h, `submit {"body":"Takk!\n","from":"me@work.no","kind":"reply","replyTo":1,"send":false}`)
 	m, _ = update(m, sub)
 	if m.draft != nil || m.mode != mNormal || m.status != "saved to Drafts" {
 		t.Fatalf("draft %+v mode %d status %q", m.draft, m.mode, m.status)
@@ -458,7 +458,7 @@ func TestForwardDraftSend(t *testing.T) {
 		t.Fatalf("status %q", m.status)
 	}
 	m, _ = update(m, run(t, steps[1]))
-	wantCalls(t, h, `submit {"body":"fyi\n","kind":"forward","replyTo":1,"send":true,"to":"bob@y.no"}`)
+	wantCalls(t, h, `submit {"body":"fyi\n","from":"me@work.no","kind":"forward","replyTo":1,"send":true,"to":"bob@y.no"}`)
 	if m.status != "sent" || m.draft != nil {
 		t.Fatalf("status %q draft %+v", m.status, m.draft)
 	}

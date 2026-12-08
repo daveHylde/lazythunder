@@ -831,14 +831,14 @@ func (c *Client) Submit(ctx context.Context, d Draft, send bool) error {
 	if d.Bcc != "" {
 		params["bcc"] = d.Bcc
 	}
+	if d.From != "" { // every kind: pin the identity shown in the editor, else Thunderbird picks
+		params["from"] = d.From
+	}
 	switch d.Kind {
 	case NewMail:
 		params["to"], params["subject"] = d.To, d.Subject
 		if d.Cc != "" {
 			params["cc"] = d.Cc
-		}
-		if d.From != "" {
-			params["from"] = d.From
 		}
 	case Reply, ReplyAll:
 		params["replyTo"] = d.ReplyTo

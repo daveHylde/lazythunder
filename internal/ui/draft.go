@@ -19,9 +19,10 @@ func renderDraft(d tb.Draft, ctx string) string {
 			b.WriteString("# " + l + "\n")
 		}
 	}
+	fmt.Fprintf(&b, "From: %s\n", d.From) // shown on every kind: the sending identity is always visible and editable
 	switch d.Kind {
 	case tb.NewMail:
-		fmt.Fprintf(&b, "From: %s\nTo: %s\nCc: %s\nBcc: %s\nSubject: %s\n", d.From, d.To, d.Cc, d.Bcc, d.Subject)
+		fmt.Fprintf(&b, "To: %s\nCc: %s\nBcc: %s\nSubject: %s\n", d.To, d.Cc, d.Bcc, d.Subject)
 	case tb.Forward:
 		fmt.Fprintf(&b, "To: %s\nCc: %s\nBcc: %s\n", d.To, d.Cc, d.Bcc)
 	default:
