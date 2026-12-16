@@ -13,6 +13,7 @@ const IPC_CONCURRENCY = 8; // per-message messenger.* calls in flight across all
 const BASE64_CHUNK = 0x8000;
 const DEFAULT_LIMIT = 25;
 
+const uploads = new Map(); // upload id → byte chunks staged by upload until a submit takes them
 const api = typeof messenger !== "undefined" ? messenger : (typeof browser !== "undefined" ? browser : null);
 
 // ─── Native messaging ───────────────────────────────────────────────
@@ -202,9 +203,17 @@ const OPS = {
     await api.messages.delete(msgIds(p.ids), false);
   },
 
+  async upload(p) {
+    const id = str(p.id, "id");
+    const parts = uploads.get(id) ?? [];
+    parts.push(Uint8Array.from(atob(str(p.data, "data")), (c) => c.charCodeAt(0)));
+    uploads.set(id, parts);
+  },
+
   async submit(p) {
     const body = p.body ?? "";
     if (typeof body !== "string") throw invalid("body must be a string");
+    const files = takeUploads(p.attachments);
     const identityId = p.from ? await resolveIdentity(str(p.from, "from"))
       : p.kind === "new" ? undefined : await receivingIdentity(msgId(p.replyTo)).catch(() => undefined); // Thunderbird picks
     const list = (v, name) => (v ? [str(v, name)] : undefined); // Thunderbird parses "a, b <c>" lists
@@ -245,6 +254,7 @@ const OPS = {
         throw invalid("kind must be new, reply, replyAll or forward");
     }
     try {
+      for (const file of files) await api.compose.addAttachment(tab.id, { file });
       if (p.send === true) await api.compose.sendMessage(tab.id, { mode: "sendNow" });
       else await api.compose.saveMessage(tab.id, { mode: "draft" });
     } finally {
@@ -647,13 +657,29 @@ async function prependReply(tabId, text) {
   }
   const doc = new DOMParser().parseFromString(original.body || "", "text/html");
   const intro = doc.createElement("div");
-  for (const para of text.trim().split(/\n\s*\n/)) {
-    const p = doc.createElement("p");
-    p.textContent = para.replace(/\s*\n\s*/g, " ");
-    intro.append(p);
-  }
+  intro.innerHTML = textToHTML(text);
   doc.body.prepend(intro);
   await api.compose.setComposeDetails(tabId, { body: doc.documentElement.outerHTML });
+}
+
+/** Plain text as HTML paragraphs: a blank line starts a <p>, every other line break stays a <br> (lists, signoffs). */
+function textToHTML(text) {
+  const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return text.trim().split(/\n\s*\n/)
+    .map((para) => "<p>" + para.split("\n").map((l) => esc(l.trimEnd())).join("<br>") + "</p>")
+    .join("");
+}
+
+/** Files for a submit's attachments ([{upload, name, type}]), taken out of what upload staged. */
+function takeUploads(list) {
+  if (list === undefined) return [];
+  if (!Array.isArray(list)) throw invalid("attachments must be an array");
+  return list.map((a) => {
+    const id = str(a?.upload, "attachments[].upload"), parts = uploads.get(id);
+    if (!parts) throw invalid(`attachment ${a.name} was not uploaded`);
+    uploads.delete(id);
+    return new File(parts, str(a.name, "attachments[].name"), { type: a.type || "application/octet-stream" });
+  });
 }
 
 async function closeTab(tabId) {
@@ -749,7 +775,7 @@ function drain() {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { handle, changed, toBackendServer, fromBackendServer, formatMessage, extractParts, headerParam, collect, headerBlock, buildThreadIds, normalizeSubject, setPort: (p) => { port = p; } };
+  module.exports = { handle, changed, textToHTML, toBackendServer, fromBackendServer, formatMessage, extractParts, headerParam, collect, headerBlock, buildThreadIds, normalizeSubject, setPort: (p) => { port = p; } };
 } else {
   listen();
   connect();

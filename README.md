@@ -71,7 +71,9 @@ gives you a fast, keyboard-only way to get through it all.
   Type "yes, Friday works" and get a full reply in the email's language, written to your own reply
   guide. Then "shorter", "more formal" or "in English" revises it in place; `ctrl+z` undoes,
   `ctrl+e` edits it in `$EDITOR`, `ctrl+s` sends after a y/n. Without AI, compose mode is your `$EDITOR`.
-  In the editor, a reply's To/Cc are filled in to edit, and every draft takes a Bcc.
+  In the editor, a reply's To/Cc are filled in to edit, and every draft takes a Bcc. List files on
+  the `Attach:` line (comma-separated) to attach them; in Neovim `<localleader>i` attaches the
+  clipboard's image.
 - **Address completion.** `lazythunder contacts kari` prints your matching addresses, best first,
   from Thunderbird's address books, collected addresses and the people in your mail. In Neovim,
   [`contrib/nvim`](contrib/nvim/ftplugin/mail/lazythunder.lua) pops them up as you type on To/Cc/Bcc.
@@ -122,7 +124,7 @@ lazythunder over native messaging. Thunderbird 128 or newer is required.
 | Copying links with `y` | `wl-copy` (wl-clipboard, Wayland) |
 | Sharp images | a kitty-graphics or sixel terminal: kitty, ghostty, foot, wezterm |
 | AI features | any OpenAI-compatible endpoint, see below |
-| Address completion in Neovim | `cp contrib/nvim/ftplugin/mail/lazythunder.lua ~/.config/nvim/ftplugin/mail/` |
+| Address completion, image paste in Neovim | `cp contrib/nvim/ftplugin/mail/lazythunder.lua ~/.config/nvim/ftplugin/mail/`; pasting needs `wl-paste` or `xclip` |
 
 lazythunder runs on Linux. Links and files open through `xdg-open`.
 

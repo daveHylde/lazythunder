@@ -4,9 +4,9 @@ package ui
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
-	"maps"
 	"os/signal"
 	"slices"
 	"strings"
@@ -1526,7 +1526,9 @@ func (m Model) contextFor(d tb.Draft) string {
 	}
 	for _, x := range m.msgs {
 		if x.ID == d.ReplyTo {
-			return fmt.Sprintf("%s to: %s\nSubject: %s\nDate: %s", kindName(d.Kind), x.Author, x.Subject, x.Date.Local().Format("2006-01-02 15:04"))
+			// a forward's original sender isn't its recipient: "Forward to:" read as one
+			who := map[bool]string{true: "Forwarding mail from", false: kindName(d.Kind) + " to"}[d.Kind == tb.Forward]
+			return fmt.Sprintf("%s: %s\nSubject: %s\nDate: %s", who, x.Author, x.Subject, x.Date.Local().Format("2006-01-02 15:04"))
 		}
 	}
 	return fmt.Sprintf("%s to message %d", kindName(d.Kind), d.ReplyTo)

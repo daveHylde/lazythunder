@@ -11,7 +11,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"mime"
 	"net"
+	"net/http"
 	"net/mail"
 	"os"
 	"os/exec"
@@ -821,7 +823,50 @@ type Draft struct {
 	Kind                       DraftKind
 	ReplyTo                    int // source message for Reply/ReplyAll/Forward
 	From, To, Cc, Bcc, Subject string
+	Attach                     string // comma-separated file paths; ~/ is the home directory
 	Body                       string
+}
+
+// Attachments is Attach as paths, ~/ expanded.
+func (d Draft) Attachments() []string {
+	var out []string
+	for _, p := range strings.Split(d.Attach, ",") {
+		p = strings.TrimSpace(p)
+		if rest, ok := strings.CutPrefix(p, "~/"); ok {
+			if home, err := os.UserHomeDir(); err == nil {
+				p = filepath.Join(home, rest)
+			}
+		}
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// uploadChunk is the raw bytes per upload request: a multiple of 3 so each
+// chunk is whole base64, and small enough that the request stays under native
+// messaging's 1 MB limit.
+const uploadChunk = 510_000
+
+// upload stages a file in the add-on for a submit and returns its attachment entry.
+func (c *Client) upload(ctx context.Context, path string) (map[string]any, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	id := fmt.Sprintf("%d-%s", time.Now().UnixNano(), filepath.Base(path))
+	for off := 0; off == 0 || off < len(b); off += uploadChunk {
+		chunk := b[off:min(off+uploadChunk, len(b))]
+		if err := c.call(ctx, "upload", map[string]any{"id": id, "data": base64.StdEncoding.EncodeToString(chunk)}, nil); err != nil {
+			return nil, err
+		}
+	}
+	typ := mime.TypeByExtension(filepath.Ext(path))
+	if typ == "" {
+		typ = http.DetectContentType(b)
+	}
+	return map[string]any{"upload": id, "name": filepath.Base(path), "type": typ}, nil
 }
 
 // Submit saves the draft to Drafts, or sends it when send is true.
@@ -833,6 +878,17 @@ func (c *Client) Submit(ctx context.Context, d Draft, send bool) error {
 	}
 	if d.From != "" { // every kind: pin the identity shown in the editor, else Thunderbird picks
 		params["from"] = d.From
+	}
+	if paths := d.Attachments(); len(paths) > 0 {
+		var files []map[string]any
+		for _, p := range paths {
+			f, err := c.upload(ctx, p)
+			if err != nil {
+				return fmt.Errorf("attach %s: %w", p, err)
+			}
+			files = append(files, f)
+		}
+		params["attachments"] = files
 	}
 	switch d.Kind {
 	case NewMail:

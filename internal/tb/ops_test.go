@@ -235,6 +235,30 @@ func TestSubmitParams(t *testing.T) {
 	}
 }
 
+func TestSubmitUploadsAttachments(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "shot.png")
+	if err := os.WriteFile(path, []byte("png"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, params := recordHub(t, nil)
+	if err := c.Submit(context.Background(), Draft{Kind: NewMail, To: "a@x", Attach: " " + path + " , ", Body: "B"}, false); err != nil {
+		t.Fatal(err)
+	}
+	var up struct{ ID, Data string }
+	var sub struct {
+		Attachments []struct{ Upload, Name, Type string }
+	}
+	json.Unmarshal([]byte(params("upload")), &up)
+	json.Unmarshal([]byte(params("submit")), &sub)
+	if up.Data != "cG5n" || len(sub.Attachments) != 1 || sub.Attachments[0].Upload != up.ID ||
+		sub.Attachments[0].Name != "shot.png" || sub.Attachments[0].Type != "image/png" {
+		t.Fatalf("upload %+v submit %+v", up, sub)
+	}
+	if err := c.Submit(context.Background(), Draft{Kind: NewMail, To: "a@x", Attach: path + ".gone", Body: "B"}, false); err == nil {
+		t.Fatal("missing file submitted")
+	}
+}
+
 func TestSearchHeaderParams(t *testing.T) {
 	c, params := recordHub(t, map[string]any{"search": Page{Messages: []Message{{ID: 1}}, Total: 1, HasMore: true}})
 	p, err := c.Search(context.Background(), "   ", SearchOpts{From: "kari", Subject: "faktura", Folder: "f",

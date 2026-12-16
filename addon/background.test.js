@@ -141,6 +141,29 @@ test("submit draft resolves identity, saves, closes the tab", async () => {
   ]);
 });
 
+test("submit attaches uploaded files, then forgets them", async () => {
+  const api = globalThis.messenger;
+  api.compose.addAttachment = async (tab, a) => calls.push(["attach", tab, a.file.name, a.file.type, Buffer.from(await a.file.arrayBuffer()).toString()]);
+  try {
+    calls.length = 0;
+    assert.equal((await bg.handle({ id: 30, op: "upload", params: { id: "u1", data: Buffer.from("hel").toString("base64") } })).ok, true);
+    assert.equal((await bg.handle({ id: 31, op: "upload", params: { id: "u1", data: Buffer.from("lo").toString("base64") } })).ok, true);
+    const params = { kind: "new", to: "b@x", subject: "s", body: "hi", attachments: [{ upload: "u1", name: "a.png", type: "image/png" }] };
+    const r = await bg.handle({ id: 32, op: "submit", params });
+    assert.equal(r.ok, true, r.error);
+    assert.deepEqual(calls.slice(1), [["attach", 42, "a.png", "image/png", "hello"], ["save", 42, { mode: "draft" }], ["remove", 42]]);
+    const again = await bg.handle({ id: 33, op: "submit", params });
+    assert.equal(again.code, "INVALID_ARGS");
+  } finally {
+    delete api.compose.addAttachment;
+  }
+});
+
+test("textToHTML keeps line breaks inside a paragraph (lists, signoffs) and escapes", () => {
+  assert.equal(bg.textToHTML("Do one:\n\n- a <b>\n- b & c\n\nBye,\nMe\n"),
+    "<p>Do one:</p><p>- a &lt;b&gt;<br>- b &amp; c</p><p>Bye,<br>Me</p>");
+});
+
 test("extractParts splits text, html, attachments", () => {
   const p = bg.extractParts({ contentType: "multipart/mixed", parts: [
     { contentType: "text/plain", body: "t", partName: "1.1" },

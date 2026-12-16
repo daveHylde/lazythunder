@@ -1,6 +1,7 @@
 -- Address completion in lazythunder drafts: on a To:, Cc: or Bcc: line the
 -- addresses matching what you type pop up (from `lazythunder contacts`).
 -- <C-n>/<C-p> pick, <C-y> or <CR> takes one; <C-x><C-u> asks again.
+-- <localleader>i (or :LazythunderPasteImage) attaches the clipboard's image.
 -- Install: copy to ~/.config/nvim/ftplugin/mail/ (drafts open as filetype mail).
 if not vim.api.nvim_buf_get_name(0):match("lazythunder%-[^/]*%.eml$") then
   return
@@ -78,3 +79,57 @@ vim.api.nvim_create_autocmd({ "InsertEnter", "CursorMovedI" }, {
     end
   end,
 })
+
+-- clipboard_image saves the clipboard's image to a file and returns its path
+-- (wl-paste on Wayland, else xclip); nil and a reason when there is none.
+local function clipboard_image()
+  local list, get = { "wl-paste", "--list-types" }, function(t) return { "wl-paste", "--no-newline", "--type", t } end
+  if vim.fn.executable("wl-paste") == 0 then
+    list, get = { "xclip", "-selection", "clipboard", "-t", "TARGETS", "-o" },
+      function(t) return { "xclip", "-selection", "clipboard", "-t", t, "-o" } end
+  end
+  local typ
+  for _, t in ipairs(vim.fn.systemlist(list)) do
+    if t:match("^image/%w+$") then
+      typ = t
+      break
+    end
+  end
+  if not typ then
+    return nil, "no image in the clipboard"
+  end
+  local data = vim.system(get(typ)):wait().stdout
+  if not data or data == "" then
+    return nil, "could not read the clipboard image"
+  end
+  local ext = typ:match("^image/(%w+)"):gsub("jpeg", "jpg")
+  local path = string.format("%s/lazythunder-image-%s-%d.%s", vim.env.TMPDIR or "/tmp", os.date("%Y%m%d-%H%M%S"), vim.uv.hrtime() % 1000000, ext)
+  local f = assert(io.open(path, "wb"))
+  f:write(data)
+  f:close()
+  return path
+end
+
+-- Attach the clipboard's image: its file goes on the Attach: line.
+local function paste_image()
+  local path, err = clipboard_image()
+  if not path then
+    vim.notify(err, vim.log.levels.WARN)
+    return
+  end
+  for i, l in ipairs(vim.api.nvim_buf_get_lines(0, 0, -1, false)) do
+    local files = l:match("^%s*[Aa]ttach:%s*(.-)%s*$")
+    if files then
+      vim.api.nvim_buf_set_lines(0, i - 1, i, false, { "Attach: " .. (files == "" and path or files .. ", " .. path) })
+      break
+    end
+    if vim.startswith(l, separator) then
+      vim.api.nvim_buf_set_lines(0, i - 1, i - 1, false, { "Attach: " .. path })
+      break
+    end
+  end
+  vim.notify("attached " .. path)
+end
+
+vim.api.nvim_buf_create_user_command(0, "LazythunderPasteImage", paste_image, { desc = "Attach the clipboard's image" })
+vim.keymap.set("n", "<localleader>i", paste_image, { buffer = 0, desc = "Attach the clipboard's image" })

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/daveHylde/lazythunder/internal/tb"
@@ -30,6 +31,8 @@ func renderDraft(d tb.Draft, ctx string) string {
 		b.WriteString("# From: is the sending identity; change it to send from another account.\n")
 		fmt.Fprintf(&b, "To: %s\nCc: %s\nBcc: %s\n", d.To, d.Cc, d.Bcc)
 	}
+	b.WriteString("# Attach: file paths, comma-separated (images, PDFs, any file).\n")
+	fmt.Fprintf(&b, "Attach: %s\n", d.Attach)
 	b.WriteString(separator + "\n" + d.Body)
 	if d.Body != "" && !strings.HasSuffix(d.Body, "\n") {
 		b.WriteString("\n")
@@ -66,6 +69,8 @@ func parseDraft(d tb.Draft, s string) (tb.Draft, error) {
 			d.Bcc = v
 		case "subject":
 			d.Subject = v
+		case "attach":
+			d.Attach = v
 		}
 	}
 	d.Body = strings.TrimRight(body, "\n") + "\n"
@@ -82,6 +87,11 @@ func validDraft(d tb.Draft) error {
 	}
 	if strings.TrimSpace(d.To) == "" && strings.TrimSpace(d.Cc) != "" {
 		return fmt.Errorf("Cc: needs a To: (an empty To lets Thunderbird pick both)")
+	}
+	for _, p := range d.Attachments() {
+		if fi, err := os.Stat(p); err != nil || !fi.Mode().IsRegular() {
+			return fmt.Errorf("Attach: %s is not a file", p)
+		}
 	}
 	return nil
 }

@@ -364,6 +364,9 @@ func (m Model) draftLines(w int) []string {
 			head = append(head, "Bcc: "+d.Bcc)
 		}
 	}
+	if d.Attach != "" {
+		head = append(head, "Attach: "+d.Attach)
+	}
 	for i := range head {
 		head[i] = dim.Render(render.Sanitize(head[i]))
 	}

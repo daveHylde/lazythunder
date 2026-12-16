@@ -1,6 +1,9 @@
 package ui
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/daveHylde/lazythunder/internal/tb"
@@ -33,6 +36,20 @@ func TestDraftReplyIgnoresHeadersAndNeedsBody(t *testing.T) {
 	out, err := parseDraft(d, renderDraft(d, "")+"Takk!\n")
 	if err != nil || out.Body != "Takk!\n" || out.ReplyTo != 7 {
 		t.Fatalf("got %+v, %v", out, err)
+	}
+}
+
+func TestDraftAttach(t *testing.T) {
+	img := filepath.Join(t.TempDir(), "a.png")
+	os.WriteFile(img, []byte("x"), 0o600)
+	d := tb.Draft{Kind: tb.Reply, ReplyTo: 7, Attach: img, Body: "Se vedlegg\n"}
+	out, err := parseDraft(tb.Draft{Kind: tb.Reply, ReplyTo: 7}, renderDraft(d, ""))
+	if err != nil || out != d {
+		t.Fatalf("got %+v, %v", out, err)
+	}
+	d.Attach += ", " + img + ".gone"
+	if _, err := parseDraft(d, renderDraft(d, "")); err == nil || !strings.Contains(err.Error(), ".gone") {
+		t.Fatalf("missing attachment: %v", err)
 	}
 }
 
